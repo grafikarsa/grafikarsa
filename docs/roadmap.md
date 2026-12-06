@@ -30,8 +30,8 @@
 | M0-08 | Kerangka web Next.js: Inter, token hitam-putih terang/gelap, shadcn, klien API hasil `orval` | M0-04 |
 | M0-09 | Komponen dasar design system (Button, Badge, Tabs, Avatar, Input, ResponsiveDialog, Menu, Toast, EmptyState, Skeleton) | M0-08 |
 | M0-10 | Layout tiga kolom + navigasi kiri, navigasi HP, halaman 404/error | M0-09 |
-| M0-11 | CI `ci.yml` (lint, typecheck, test, cek generate, build image) | M0-04, M0-08 |
-| M0-12 | `images.yml` ke GHCR (SBOM, provenance, scan) + `cleanup-images.yml` | M0-11 |
+| M0-11 | CI `ci.yml` (lint, typecheck, test, cek generate, cek kontrak) | M0-04, M0-08 |
+| M0-12 | Dockerfile api/worker/web + `images.yml` ke GHCR (SBOM, provenance, scan) + `cleanup-images.yml` | M0-11 |
 | M0-13 | Compose produksi + Caddyfile + jaringan `edge`/`media`/`data`; `deploy-production.yml` terkunci | M0-12 |
 | M0-14 | Dependabot ke `next` | M0-11 |
 
