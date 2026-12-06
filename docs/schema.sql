@@ -222,7 +222,7 @@ CREATE TABLE promotion_runs (
                     CHECK (status IN ('rencana', 'terjadwal', 'dijalankan', 'dibatalkan', 'gagal')),
   scheduled_at      timestamptz,
   executed_at       timestamptz,
-  rollback_until    timestamptz GENERATED ALWAYS AS (executed_at + interval '14 days') STORED,
+  rollback_until    timestamptz,                      -- executed_at + 14 hari, diisi saat dijalankan
   rolled_back_at    timestamptz,
   created_by        uuid NOT NULL REFERENCES users (id),
   created_at        timestamptz NOT NULL DEFAULT now(),
