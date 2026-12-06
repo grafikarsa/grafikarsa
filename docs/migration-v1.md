@@ -15,7 +15,7 @@
 | v1 | Jumlah | Ke rebuild | Catatan |
 |---|---|---|---|
 | `users` | 1.688 | Pengguna | Lihat §3 |
-| `user_social_links` | 318 | Link sosial | Semua platform v1 tetap didukung; URL dicek ulang protokolnya |
+| `user_social_links` | 318 | Link sosial | Semua platform v1 tetap didukung (`personal_website` → `website`); 56 URL tanpa `https://` dilengkapi otomatis |
 | `users.bio/avatar/banner` | 190 / 423 / 381 | Profil | Gambar diproses ulang |
 | `users.phone/address` + `show_*` | 60 / 26 | Kontak + pengaturan tampil | Nilai `show_email/phone/address` dipertahankan |
 | `jurusan` | 8 | Jurusan | Kode tetap |
@@ -64,7 +64,7 @@
 | `published` (902) | `tayang` | Versi saat ini menjadi snapshot tayang pertama; `published_at` dipertahankan |
 | `archived` (17) | `diarsipkan` | |
 
-Slug lama per pengguna dipertahankan; URL `/{username}/{slug}` diarahkan ke `/@username/karya/{slug}`.
+Slug lama per pengguna dipertahankan; URL `/{username}/{slug}` diarahkan ke `/@username/karya/{slug}`. 2 slug v1 yang tidak sesuai format dinormalisasi; slug lamanya masuk `work_slug_history`.
 
 ## 5. Block dan media
 
