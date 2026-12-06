@@ -42,10 +42,10 @@ Semua di `grafikarsa.com`:
 
 ```
 internet ──443──> Nginx host ──127.0.0.1:8081──> caddy ─┬─> web:3000      (/*)
-                                                         ├─> api:8080      (/api/*)
+                                                         ├─> api:8091      (/api/*)
                                                          └─> rustfs:9000   (/media/*, hanya GET/HEAD bucket publik)
 
-web ──> api:8080            render di server memanggil API lewat jaringan internal
+web ──> api:8091            render di server memanggil API lewat jaringan internal
 api, worker ──> postgres:5432, rustfs:9000
 ```
 

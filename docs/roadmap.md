@@ -138,3 +138,10 @@
 
 Setelah M0 dan M1-05 selesai, jalur ini bisa dikerjakan bersamaan: **M2**, **M3**, **M4-01/M4-04**, dan **M8-01**.
 M5 menunggu M4-02; M6 menunggu M4-09.
+
+## 4. Status
+
+| Milestone | Status | PR |
+|---|---|---|
+| M0 · Fondasi | Selesai (7 Des 2026) | #102–#115 |
+| M1 · Akun, akademik, admin pengguna | Berikutnya | — |
