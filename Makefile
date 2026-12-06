@@ -39,13 +39,18 @@ generate: ## Generate kode OpenAPI (Go dan web) serta sqlc
 	@if [ -f apps/web/package.json ]; then pnpm --filter web api:generate; fi
 
 migrate-new: ## Buat file migrasi goose baru (name=<nama>)
-	@echo "migrate-new belum tersedia (dibuat di M0-05)." >&2; exit 1
-
+	@test -n "$(name)" || (echo "Pakai: make migrate-new name=<nama>" >&2; exit 2)
+	cd apps/api && go run ./cmd/migrate create $(name)
 migrate-up: ## Jalankan migrasi di DB dev
-	@echo "migrate-up belum tersedia (dibuat di M0-05)." >&2; exit 1
-
+	cd apps/api && go run ./cmd/migrate up
 migrate-down: ## Batalkan migrasi terakhir di DB dev
-	@echo "migrate-down belum tersedia (dibuat di M0-05)." >&2; exit 1
+	cd apps/api && go run ./cmd/migrate down
+
+.PHONY: sqlc migrate-status
+sqlc: ## Generate kode sqlc dari db/queries
+	./apps/api/scripts/sqlc.sh
+migrate-status: ## Status migrasi di DB dev
+	cd apps/api && go run ./cmd/migrate status
 
 lint: ## Jalankan golangci-lint, ESLint, dan lint OpenAPI
 	@echo "lint belum tersedia (dibuat di M0-11)." >&2; exit 1
