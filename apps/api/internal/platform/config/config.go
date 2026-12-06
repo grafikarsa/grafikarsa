@@ -13,9 +13,10 @@ import (
 
 // Config holds the API configuration for the current process.
 type Config struct {
-	Env       string `env:"GK_ENV" envDefault:"development"`
-	HTTPAddr  string `env:"GK_HTTP_ADDR" envDefault:":8091"`
-	PublicURL string `env:"GK_PUBLIC_URL" envDefault:"http://localhost:3020"`
+	Env         string `env:"GK_ENV" envDefault:"development"`
+	HTTPAddr    string `env:"GK_HTTP_ADDR" envDefault:":8091"`
+	PublicURL   string `env:"GK_PUBLIC_URL" envDefault:"http://localhost:3020"`
+	DatabaseURL string `env:"GK_DATABASE_URL,required"`
 }
 
 // Load reads .env files when present and parses the environment into a Config.

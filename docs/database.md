@@ -1,7 +1,8 @@
 # Database
 
 > Bagian dari [prd.md](prd.md). Skema lengkap: [schema.sql](schema.sql) (sudah diuji jalan di PostgreSQL 18.4).
-> Saat implementasi, file ini dipecah menjadi migrasi `goose` per domain; River membuat tabelnya sendiri.
+> Migrasi `goose` ada di [`apps/api/db/migrations/`](../apps/api/db/migrations), dipecah per domain; River membuat tabelnya sendiri.
+> [`schema.sql`](schema.sql) harus tetap sama dengan hasil migrasi.
 
 ## 1. Konvensi
 

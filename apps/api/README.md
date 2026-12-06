@@ -17,13 +17,32 @@ curl -i http://localhost:8091/api/v1/health
 ```
 
 Konfigurasi dibaca dari environment. Untuk pengembangan, salin `.env.example` menjadi `.env` di root
-repositori (atau jalankan `make dev-init`). Tiga variabel yang sudah dipakai saat ini:
+repositori (atau jalankan `make dev-init`). Empat variabel yang sudah dipakai saat ini:
 
 | Variabel | Default | Keterangan |
 |---|---|---|
 | `GK_ENV` | `development` | `development`, `test`, atau `production` |
 | `GK_HTTP_ADDR` | `:8091` | Alamat listen API |
 | `GK_PUBLIC_URL` | `http://localhost:3020` | URL publik web |
+| `GK_DATABASE_URL` | — (wajib) | URL koneksi PostgreSQL |
+
+## Database
+
+Database dev berjalan di PostgreSQL 18 lewat Docker Compose (lihat `infra/README.md`).
+
+```sh
+make dev-up      # nyalakan Postgres dev
+make migrate-up  # terapkan migrasi goose, lalu migrasi River
+make migrate-down
+make migrate-status
+make migrate-new name=tambah_kolom_judul
+make sqlc        # generate kode sqlc dari db/queries
+```
+
+- Migrasi goose ada di `apps/api/db/migrations/`, satu file per domain, dan di-embed ke CLI `cmd/migrate`.
+- Jangan mengubah migrasi yang sudah ada di `next`; buat migrasi baru lewat `make migrate-new`.
+- Setiap migrasi punya `-- +goose Up` dan `-- +goose Down` yang benar-benar membatalkan `Up`.
+- `docs/schema.sql` harus tetap sama dengan skema hasil migrasi (lihat `docs/database.md` §1).
 
 ## Struktur
 
