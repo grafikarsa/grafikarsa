@@ -1,156 +1,94 @@
-# ==============================================
-# GRAFIKARSA v2 — Makefile (DX)
-# ==============================================
-# Semua target baca .env root. Jalankan dari root repo.
-#   cp .env.example .env && make dev
+.DEFAULT_GOAL := help
 
--include .env
-export
+COMPOSE_DEV := docker compose --env-file .env -f infra/compose/dev.yml -p grafikarsa-dev
+COMPOSE_PROD_LOCAL := docker compose --env-file .env -f infra/compose/prod.yml -p grafikarsa-prodlocal
+API := cd apps/api &&
 
-COMPOSE_DEV := docker compose -f docker-compose.yml
-COMPOSE_PROD := docker compose -f docker-compose.prod.yml
-API_DIR := apps/api
-WEB_DIR := apps/web
+.PHONY: help dev-init dev-up dev-down dev-reset dev-ps dev-logs db-shell valkey-cli \
+	migrate-up migrate-down migrate-status seed api-run worker-run web-dev sqlc openapi generate-check \
+	test test-integration lint admin-create prod-local-up prod-local-down
 
-# DSN untuk tooling host. Password di-escape agar karakter seperti '/', '@',
-# atau ':' (umum pada `openssl rand -base64`) tidak merusak URL.
-ENCODED_DB_PASSWORD := $(shell printf '%s' '$(DB_PASSWORD)' | sed -e 's/%/%25/g' -e 's/ /%20/g' -e 's/@/%40/g' -e 's|/|%2F|g' -e 's/:/%3A/g' -e 's/#/%23/g' -e 's/?/%3F/g')
-DATABASE_URL := postgres://$(DB_USER):$(ENCODED_DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
+help: ## Tampilkan daftar target
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
-.PHONY: help dev dev-web dev-down dev-logs \
-	migrate-up migrate-down migrate-status migrate-new sqlc seed verify-seed \
-	openapi openapi-check types-web types-web-check \
-	backup restore test test-backend test-web test-load test-contract \
-	lint lint-backend lint-web \
-	prod prod-down deploy-check status
+dev-init: ## Buat .env dengan secret acak
+	./scripts/dev-init.sh
 
-help: ## Tampilkan bantuan
-	@grep -h -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+dev-up: ## Jalankan postgres, valkey, rustfs
+	@test -f .env || (echo "Jalankan 'make dev-init' dulu" && exit 1)
+	$(COMPOSE_DEV) up -d --wait
 
-# ── DEV ───────────────────────────────────────
-dev-init: ## Siapkan .env lokal (secret acak, idempotent)
-	@bash tools/gen-env.sh
-	@echo ""
-	@echo "  .env siap. Kalau volume DB sudah ada dari run sebelumnya,"
-	@echo "  passwordnya bisa tidak cocok — reset volume:"
-	@echo "    docker compose -f docker-compose.yml down -v && make dev"
-
-dev: ## Up db + dragonfly + storage + api + worker (web native terpisah)
-	$(COMPOSE_DEV) up -d --build db dragonfly storage api worker
-	@echo ""
-	@echo "  API      http://localhost:$${API_PORT:-8091}/health"
-	@echo "  DB       localhost:$${DB_PORT:-5439}"
-	@echo "  Cache    localhost:$${DRAGONFLY_PORT:-6390}"
-	@echo "  Storage  http://localhost:$${S3_PORT:-9020} (S3)  http://localhost:$${S3_CONSOLE_PORT:-9021} (console)"
-	@echo "  Web      jalankan: make dev-web  ->  http://localhost:$${WEB_PORT:-3020}"
-	@echo "  Worker   scheduler aktif (outbox 30s, stats 5m, leaderboard 02:05 WIB)"
-
-dev-web: ## Jalankan Next.js native (HMR)
-	WEB_PORT=$${WEB_PORT:-3020} pnpm --dir $(WEB_DIR) dev --port $${WEB_PORT:-3020}
-
-dev-down: ## Matikan stack dev (volume dipertahankan)
+dev-down: ## Hentikan container dev
 	$(COMPOSE_DEV) down
 
-dev-logs: ## Tail log semua service dev
+dev-reset: ## Hapus container dan volume dev (data hilang)
+	@echo "PERINGATAN: menghapus container dan volume dev"
+	$(COMPOSE_DEV) down -v
+
+dev-ps: ## Tampilkan status container dev
+	$(COMPOSE_DEV) ps
+
+dev-logs: ## Ikuti log container dev
 	$(COMPOSE_DEV) logs -f --tail=100
 
-# ── DB ────────────────────────────────────────
-# Sumber migrasi = apps/api/db/migrations (ter-track git) dan di-embed
-# langsung lewat db/migrations/embed.go, jadi tidak ada langkah salin.
-migrate-up: ## goose up (via container api one-off)
-	$(COMPOSE_DEV) run --rm api go run ./cmd/tools/migrate up
+db-shell: ## Buka psql di container postgres
+	$(COMPOSE_DEV) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-migrate-down: ## goose down 1 level (HATI-HATI di prod)
-	$(COMPOSE_DEV) run --rm api go run ./cmd/tools/migrate down
+valkey-cli: ## Buka valkey-cli di container valkey
+	$(COMPOSE_DEV) exec valkey sh -c 'valkey-cli -a "$$VALKEY_PASSWORD" --no-auth-warning'
 
-migrate-status: ## Lihat versi migrasi saat ini
-	$(COMPOSE_DEV) run --rm api go run ./cmd/tools/migrate status
+migrate-up: ## Jalankan migrasi goose + River
+	$(API) go run ./cmd/migrate up
 
-migrate-new: ## Buat file migrasi baru: make migrate-new NAME=add_x
-	@test -n "$(NAME)" || (echo "Usage: make migrate-new NAME=add_x" && exit 1)
-	@mkdir -p $(API_DIR)/db/migrations
-	@TS=$$(date +%Y%m%d%H%M%S); \
-	touch $(API_DIR)/db/migrations/$${TS}_$(NAME).sql; \
-	echo "-- +goose Up" > $(API_DIR)/db/migrations/$${TS}_$(NAME).sql; \
-	echo "" >> $(API_DIR)/db/migrations/$${TS}_$(NAME).sql; \
-	echo "-- +goose Down" >> $(API_DIR)/db/migrations/$${TS}_$(NAME).sql; \
-	echo "created $(API_DIR)/db/migrations/$${TS}_$(NAME).sql"
+migrate-down: ## Mundurkan satu migrasi goose
+	$(API) go run ./cmd/migrate down
 
-openapi: ## Regenerate kontrak OpenAPI dari routes.go (wajib setelah ubah route)
-	@cd $(API_DIR) && go run ./cmd/tools/gen-openapi > ../../packages/contracts/openapi.yaml
-	@echo "packages/contracts/openapi.yaml diperbarui"
+migrate-status: ## Status migrasi goose + River
+	$(API) go run ./cmd/migrate status
 
-openapi-check: ## Cek drift kontrak OpenAPI (dipakai CI)
-	@cd $(API_DIR) && go run ./cmd/tools/gen-openapi | diff -q ../../packages/contracts/openapi.yaml - >/dev/null \
-	  && echo "openapi: sinkron" \
-	  || (echo "FATAL: openapi.yaml stale — jalankan make openapi" && exit 1)
+seed: ## Jalankan seed idempoten (butuh migrate-up)
+	@for f in apps/api/db/seeds/*.sql; do \
+		echo "seed $$f"; \
+		$(COMPOSE_DEV) exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -q' < $$f || exit 1; \
+	done
 
-types-web: ## Generate tipe TS dari kontrak OpenAPI untuk FE
-	@pnpm --dir $(WEB_DIR) exec openapi-typescript ../../packages/contracts/openapi.yaml -o lib/api-types.ts
-	@echo "apps/web/lib/api-types.ts diperbarui"
+admin-create: ## Buat admin pertama: make admin-create NAME="Nama" USERNAME=admin.sekolah [STAFF_NUMBER=123]
+	@test -n "$(NAME)" -a -n "$(USERNAME)" || (echo 'Pakai: make admin-create NAME="Nama Admin" USERNAME=admin.sekolah [STAFF_NUMBER=123]' && exit 2)
+	$(API) go run ./cmd/admin create --name "$(NAME)" --username "$(USERNAME)" $(if $(STAFF_NUMBER),--staff-number "$(STAFF_NUMBER)")
 
-types-web-check: ## Cek drift tipe TS FE (dipakai CI)
-	@pnpm --dir $(WEB_DIR) exec openapi-typescript ../../packages/contracts/openapi.yaml -o /tmp/api-types.gen.ts >/dev/null 2>&1
-	@diff -q $(WEB_DIR)/lib/api-types.ts /tmp/api-types.gen.ts >/dev/null \
-	  && echo "types-web: sinkron" \
-	  || (echo "FATAL: lib/api-types.ts stale — jalankan make types-web" && exit 1)
+api-run: ## Jalankan API di :8091 (baca .env root)
+	$(API) go run ./cmd/api
 
-sqlc: ## Generate type-safe queries (butuh sqlc terinstall)
-	sqlc -f $(API_DIR)/sqlc.yaml generate
+worker-run: ## Jalankan worker River (tanpa libvips; pemrosesan media butuh image worker)
+	$(API) go run ./cmd/worker
 
-seed: ## Seed majors/years/admin/roles (idempoten)
-	$(COMPOSE_DEV) run --rm api go run ./cmd/tools/seed
+web-dev: ## Jalankan Next.js dev di :3020
+	pnpm --filter web dev
 
-verify-seed: ## Verifikasi seed (counts + admin)
-	$(COMPOSE_DEV) run --rm api go run ./cmd/tools/verify-seed
+sqlc: ## Generate kode sqlc
+	apps/api/scripts/sqlc.sh generate
 
-# ── BACKUP (stub Fase 0: pg_dump saja) ─────────
-backup: ## Backup DB dev ke ./backup/<date>.dump (+ storage bila rclone ada)
-	@mkdir -p backup
-	docker exec grafikarsa-db-dev pg_dump -Fc -U $(DB_USER) $(DB_NAME) > backup/db-$$(date +%F).dump
-	@echo "backup/db-$$(date +%F).dump"
+openapi: ## Generate server Go dari packages/contracts/openapi.yaml
+	$(API) go generate ./internal/http/apigen/
 
-restore: ## Restore DB: make restore FILE=backup/2026-10-09.dump
-	@test -n "$(FILE)" || (echo "Usage: make restore FILE=..." && exit 1)
-	docker exec -i grafikarsa-db-dev pg_restore -c -U $(DB_USER) -d $(DB_NAME) < $(FILE)
+generate-check: ## Pastikan kode hasil generate tidak drift
+	apps/api/scripts/sqlc.sh generate && git diff --exit-code -- apps/api/internal/store
+	@if [ -x apps/api/scripts/check-generated.sh ]; then apps/api/scripts/check-generated.sh; fi
 
-# ── TEST & LINT ───────────────────────────────
-test: test-backend test-web ## Semua test (backend + web)
+test: ## Unit test API + lint/typecheck web
+	$(API) go test -race -count=1 ./...
+	pnpm --filter web typecheck
 
-test-backend:
-	$(COMPOSE_DEV) run --rm api go test ./...
+test-integration: ## Test integrasi API (butuh dev-up + migrate-up)
+	$(API) set -a && . ../../.env && set +a && go test -tags integration -count=1 ./...
 
-test-web:
-	pnpm --dir $(WEB_DIR) test
+lint: ## gofmt + go vet + eslint
+	$(API) test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
+	$(API) go vet ./...
+	pnpm --filter web lint
 
-test-load: ## Smoke test beban (k6) terhadap API yang hidup
-	@command -v k6 >/dev/null 2>&1 && k6 run -e BASE=$${API_URL:-http://localhost:8091} tools/k6/smoke.js \
-	  || echo "SKIP: k6 belum terpasang (https://k6.io/docs/get-started/installation/)"
+prod-local-up: ## Simulasi produksi lokal di https://localhost:8443
+	GK_ENV=staging HTTP_PORT=8080 HTTPS_PORT=8443 $(COMPOSE_PROD_LOCAL) up -d --build --wait
 
-test-contract: ## Uji kontrak OpenAPI terhadap API hidup (schemathesis)
-	@./tools/schemathesis.sh $${API_URL:-http://localhost:8091}
-
-test-e2e: ## E2E Playwright (jalankan bila sudah terpasang)
-	@pnpm --dir $(WEB_DIR) exec playwright test || echo "SKIP: playwright belum dikonfigurasi"
-
-lint: lint-backend ## Semua lint
-
-lint-backend:
-	$(COMPOSE_DEV) run --rm api sh -c "gofmt -l . && go vet ./..."
-
-lint-web:
-	pnpm --dir $(WEB_DIR) exec tsc --noEmit
-
-# ── PROD SIM ──────────────────────────────────
-prod: ## Simulasi prod lokal (api + web built)
-	docker compose -f docker-compose.prod.yml up -d --build
-	@echo "  Web  http://localhost:$${WEB_PORT:-3020}"
-
-prod-down:
-	docker compose -f docker-compose.prod.yml down
-
-deploy-check: ## Validasi secret tidak default sebelum deploy
-	@./tools/deploy-check.sh
-
-status:
-	$(COMPOSE_DEV) ps
+prod-local-down: ## Hentikan simulasi produksi lokal (hapus volume)
+	$(COMPOSE_PROD_LOCAL) down -v
