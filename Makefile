@@ -1,0 +1,39 @@
+.DEFAULT_GOAL := help
+
+.PHONY: help dev-init dev-up dev-down dev-reset generate migrate-new migrate-up migrate-down lint test check
+
+help: ## Tampilkan daftar target yang tersedia
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  %-16s %s\n", $$1, $$2}'
+
+dev-init: ## Buat .env dari .env.example dengan nilai acak
+	@./scripts/dev-init.sh
+
+dev-up: ## Nyalakan Postgres dan RustFS dev
+	@echo "dev-up belum tersedia (dibuat di M0-02)." >&2; exit 1
+
+dev-down: ## Matikan Postgres dan RustFS dev
+	@echo "dev-down belum tersedia (dibuat di M0-02)." >&2; exit 1
+
+dev-reset: ## Hapus data dev lalu nyalakan ulang layanan dev
+	@echo "dev-reset belum tersedia (dibuat di M0-02)." >&2; exit 1
+
+generate: ## Generate kode OpenAPI (Go dan web) serta sqlc
+	@echo "generate belum tersedia (dibuat di M0-04)." >&2; exit 1
+
+migrate-new: ## Buat file migrasi goose baru (name=<nama>)
+	@echo "migrate-new belum tersedia (dibuat di M0-05)." >&2; exit 1
+
+migrate-up: ## Jalankan migrasi di DB dev
+	@echo "migrate-up belum tersedia (dibuat di M0-05)." >&2; exit 1
+
+migrate-down: ## Batalkan migrasi terakhir di DB dev
+	@echo "migrate-down belum tersedia (dibuat di M0-05)." >&2; exit 1
+
+lint: ## Jalankan golangci-lint, ESLint, dan lint OpenAPI
+	@echo "lint belum tersedia (dibuat di M0-11)." >&2; exit 1
+
+test: ## Jalankan test Go (termasuk integrasi) dan test web
+	@echo "test belum tersedia (dibuat di M0-11)." >&2; exit 1
+
+check: ## Generate tanpa perubahan, lint, typecheck, dan test (yang dijalankan CI)
+	@echo "check belum tersedia (dibuat di M0-11)." >&2; exit 1
