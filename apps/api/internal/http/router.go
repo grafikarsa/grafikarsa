@@ -1,152 +1,158 @@
+// Package http assembles the API HTTP router and its middleware stack.
 package http
 
 import (
 	"log/slog"
-	"net/http"
-	"runtime/debug"
+	stdhttp "net/http"
 	"strings"
 	"time"
 
-	"grafikarsa/api/internal/observability"
-
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
+
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/academic"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/audit"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/auth"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/content"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/media"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/profiles"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/roles"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/taxonomy"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/users"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/api"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/apigen"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/authctx"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/health"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/middleware"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/problem"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/ratelimit"
 )
 
-func baseMiddleware() *chi.Mux {
+// Rate limit applied to every API request: 600 requests per minute per user
+// (or per IP for anonymous requests).
+const generalRateLimit = 600
+
+// maxMediaUploadBytes caps the whole multipart request. It is the largest
+// per-file limit (model 3D, 30 MB by default) plus 1 MB for multipart
+// overhead; the media service enforces the per-kind limits.
+const maxMediaUploadBytes = 31 << 20
+
+// RouterDeps carries the services and settings the router needs.
+type RouterDeps struct {
+	Logger         *slog.Logger
+	Checkers       []health.Checker
+	Auth           *auth.Service
+	Academic       *academic.Service
+	Users          *users.Service
+	Profiles       *profiles.Service
+	Imports        *users.Importer
+	Roles          *roles.Service
+	Audit          *audit.Service
+	Media          *media.Service
+	Taxonomy       *taxonomy.Service
+	Content        *content.Service
+	Limiter        *ratelimit.Limiter
+	AllowedOrigins []string
+}
+
+// NewRouter builds the full HTTP handler with the standard middleware stack.
+func NewRouter(d RouterDeps) stdhttp.Handler {
+	logger := d.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	r := chi.NewRouter()
+
 	r.Use(middleware.RequestID)
-	r.Use(recoverPanic)
-	// Tracing OpenTelemetry (PRD §13.1): span per request. Tracing no-op
-	// kalau collector tidak dikonfigurasi, jadi tidak ada overhead berarti.
-	r.Use(observability.TraceMiddleware)
-	r.Use(requestLogger)
-	r.Use(middleware.Timeout(30 * time.Second))
-	r.NotFound(notFoundHandler)
-	r.MethodNotAllowed(methodNotAllowedHandler)
+	r.Use(middleware.Recoverer(logger))
+	r.Use(middleware.AccessLog(logger))
+
+	r.NotFound(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		problem.Write(w, r, problem.NotFound())
+	})
+	r.MethodNotAllowed(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		problem.Write(w, r, problem.MethodNotAllowed())
+	})
+
+	r.Get("/healthz", health.Healthz())
+	r.Get("/readyz", health.Readyz(logger, d.Checkers...))
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(middleware.CookieJar)
+		if d.Auth != nil {
+			r.Use(middleware.Session(d.Auth, logger))
+		}
+		r.Use(middleware.CSRF(middleware.CSRFOptions{AllowedOrigins: d.AllowedOrigins}))
+		if d.Limiter != nil {
+			r.Use(middleware.RateLimit(d.Limiter, middleware.RateLimitOptions{
+				Name: "api",
+				Rule: ratelimit.Rule{Limit: generalRateLimit, Window: time.Minute},
+				Key: func(r *stdhttp.Request) string {
+					if principal := authctx.Principal(r.Context()); principal != nil {
+						return principal.UserID.String()
+					}
+					return "ip:" + middleware.ClientIP(r)
+				},
+				FailOpen: true,
+				Logger:   logger,
+			}))
+		}
+		r.Use(middleware.Onboarding(logger))
+		r.Use(noStoreAdminResponses)
+		r.Use(cachePublicTaxonomy)
+		r.Use(limitMediaUploadBody)
+
+		apigen.HandlerWithOptions(apigen.NewStrictHandlerWithOptions(api.NewServer(api.Deps{
+			Auth:     d.Auth,
+			Academic: d.Academic,
+			Users:    d.Users,
+			Profiles: d.Profiles,
+			Imports:  d.Imports,
+			Roles:    d.Roles,
+			Audit:    d.Audit,
+			Media:    d.Media,
+			Taxonomy: d.Taxonomy,
+			Content:  d.Content,
+			Logger:   logger,
+		}), nil, api.StrictOptions(logger)), apigen.ChiServerOptions{
+			BaseRouter: r,
+			// Parameter binding errors (bad path/query values) must also be problem+json.
+			ErrorHandlerFunc: api.StrictOptions(logger).RequestErrorHandlerFunc,
+		})
+	})
+
 	return r
 }
 
-// uuidPathParams adalah nama parameter path yang isinya harus UUID.
-//
-// Parameter lain (username, slug, version, key) bukan UUID, jadi tidak
-// boleh ikut divalidasi.
-var uuidPathParams = map[string]bool{
-	"id":           true,
-	"blockId":      true,
-	"userId":       true,
-	"portfolio_id": true,
-	"threadId":     true,
-}
-
-// validateUUIDParams menolak parameter path yang isinya bukan UUID.
-//
-// Sebelumnya mustUUID "menelan" kegagalan parse: string yang bukan UUID
-// menjadi UUID nol (00000000-...), dan query tetap jalan — hasilnya 200
-// dengan daftar kosong. Jadi "/portfolios/id/abc/comments" membalas
-// "tidak ada komentar" padahal id-nya salah ketik. Klien lalu menampilkan
-// "belum ada komentar" untuk portofolio yang sebenarnya ada.
-//
-// Sekarang id yang tidak valid ditolak 400 dengan pesan yang jelas.
-func validateUUIDParams(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Nama parameter diambil dari pola route yang cocok
-		// (mis. "/v1/portfolios/id/{id}/comments" -> "id").
-		pattern := chi.RouteContext(r.Context()).RoutePattern()
-		for _, name := range paramNames(pattern) {
-			if !uuidPathParams[name] {
-				continue
-			}
-			raw := chi.URLParam(r, name)
-			if _, err := uuid.Parse(raw); err != nil {
-				writeJSON(w, http.StatusBadRequest,
-					fail("VALIDATION_ERROR", "Parameter "+name+" bukan UUID yang valid.", r))
-				return
-			}
+// noStoreAdminResponses prevents browsers and proxies from caching admin
+// responses, which can carry one-time passwords.
+func noStoreAdminResponses(next stdhttp.Handler) stdhttp.Handler {
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.URL.Path == "/api/v1/admin" || strings.HasPrefix(r.URL.Path, "/api/v1/admin/") {
+			w.Header().Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// notFoundHandler & methodNotAllowedHandler: error 404/405 memakai envelope
-// JSON yang sama dengan handler lain.
-//
-// Tanpa ini, chi menjawab 404/405 dengan body text/plain — sedangkan
-// kontrak API menjanjikan application/json untuk semua error. Klien yang
-// mem-parse JSON akan gagal dengan pesan yang tidak jelas, dan contract test
-// menandai "Undocumented Content-Type".
-func notFoundHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusNotFound, fail("NOT_FOUND", "Endpoint tidak ditemukan.", r))
-}
-
-func methodNotAllowedHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusMethodNotAllowed, fail("METHOD_NOT_ALLOWED", "Metode tidak diizinkan.", r))
-}
-
-// requestLogger: satu baris JSON per request (request_id, method, path,
-// status, durasi) tanpa mencatat body/PII.
-func requestLogger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Jam sistem (bukan App.Clock) sengaja dipakai di sini: yang
-		// diukur adalah durasi request yang sebenarnya.
-		start := time.Now()
-		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-		next.ServeHTTP(ww, r)
-		observability.Record(r.URL.Path, ww.Status(), time.Since(start))
-		slog.Info("http",
-			"id", middleware.GetReqID(r.Context()),
-			"method", r.Method,
-			"path", r.URL.Path,
-			"status", ww.Status(),
-			"ms", time.Since(start).Milliseconds(),
-		)
+// cachePublicTaxonomy marks public taxonomy responses as cacheable for five
+// minutes so browsers and shared proxies can reuse them.
+func cachePublicTaxonomy(next stdhttp.Handler) stdhttp.Handler {
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.Method == stdhttp.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/taxonomy/") {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
-var _ = http.MethodGet
-
-// paramNames mengambil nama parameter path dari pola route
-// ("/v1/portfolios/id/{id}" -> ["id"]).
-func paramNames(pattern string) []string {
-	var out []string
-	for _, seg := range strings.Split(pattern, "/") {
-		if len(seg) > 2 && strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
-			out = append(out, seg[1:len(seg)-1])
+// limitMediaUploadBody caps the upload request before multipart parsing reads
+// an unbounded body.
+func limitMediaUploadBody(next stdhttp.Handler) stdhttp.Handler {
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.Method == stdhttp.MethodPost && r.URL.Path == "/api/v1/media" {
+			r.Body = stdhttp.MaxBytesReader(w, r.Body, maxMediaUploadBytes)
 		}
-	}
-	return out
-}
-
-// recoverPanic menangkap panic di handler.
-//
-// Dua jenis panic yang ditangani:
-//   - invalidUUIDError: input pengguna bukan UUID -> 400 dengan pesan jelas
-//     (bukan 500, dan bukan 200 dengan data kosong).
-//   - panic lain: kesalahan server -> 500 + dicatat di log JSON.
-//
-// Recovery milik chi (middleware.Recoverer) menulis ke stderr dengan format
-// bawaan, bukan JSON — sementara log aplikasi semuanya JSON. Jadi recoverer
-// sendiri dipakai supaya format log tetap seragam.
-func recoverPanic(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if rec := recover(); rec != nil {
-				if _, ok := rec.(invalidUUIDError); ok {
-					writeJSON(w, http.StatusBadRequest,
-						fail("VALIDATION_ERROR", "Identifier bukan UUID yang valid.", r))
-					return
-				}
-				slog.Error("panic di handler",
-					"method", r.Method,
-					"path", r.URL.Path,
-					"panic", rec,
-					"stack", string(debug.Stack()),
-				)
-				writeJSON(w, http.StatusInternalServerError,
-					fail("INTERNAL_ERROR", "Terjadi kesalahan di server.", r))
-			}
-		}()
 		next.ServeHTTP(w, r)
 	})
 }

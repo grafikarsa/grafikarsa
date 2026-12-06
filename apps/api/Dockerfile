@@ -1,43 +1,63 @@
-# ---------- development (Air hot-reload) ----------
-FROM golang:1.26-alpine AS development
-# poppler-utils: pratinjau halaman-1 PDF (job worker pdf-preview).
-RUN apk add --no-cache git curl wget poppler-utils && go install github.com/air-verse/air@latest
-WORKDIR /app
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /src
+
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
-EXPOSE 8080
-CMD ["air", "-c", ".air.toml"]
 
-# ---------- production ----------
-FROM golang:1.26-alpine AS builder
-WORKDIR /app
+COPY . .
+
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/admin ./cmd/admin
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate
+
+# The worker is the only binary that links libvips. Keep this builder and the
+# worker runtime separate from the static API image.
+FROM golang:1.27-trixie AS worker-builder
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libvips-dev \
+        pkg-config \
+        poppler-utils \
+        libheif-plugin-aomenc \
+        libheif-plugin-dav1d \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /api ./cmd/api \
-  && CGO_ENABLED=0 go build -ldflags="-s -w" -o /migrate ./cmd/tools/migrate \
-  && CGO_ENABLED=0 go build -ldflags="-s -w" -o /worker ./cmd/worker \
-  && CGO_ENABLED=0 go build -ldflags="-s -w" -o /seed ./cmd/tools/seed \
-  && CGO_ENABLED=0 go build -ldflags="-s -w" -o /migrate-old ./cmd/tools/migrate-old
 
-# Runtime: alpine (bukan distroless) karena worker memerlukan pdftoppm untuk
-# pratinjau PDF. Dijalankan sebagai user non-root; hanya satu port internal.
-FROM alpine:3.22 AS production
-# postgresql-client: pg_dump untuk endpoint backup manual (system.backup).
-# poppler-utils: pratinjau halaman-1 PDF (job worker pdf-preview).
-RUN apk add --no-cache poppler-utils postgresql16-client ca-certificates tzdata \
-  && addgroup -S app && adduser -S -G app app \
-  # Direktori backup: fresh named volume mewarisi kepemilikan dari image,
-  # jadi user non-root tetap bisa menulis ke dalamnya.
-  && mkdir -p /var/backups/grafikarsa && chown -R app:app /var/backups/grafikarsa
-COPY --from=builder /api /api
-COPY --from=builder /migrate /migrate
-COPY --from=builder /worker /worker
-COPY --from=builder /seed /seed
-# migrate-old: tool go-live v1->v2. Harus ada di image karena prosedur
-# migrasi dijalankan di server (yang tidak punya Go terpasang).
-COPY --from=builder /migrate-old /migrate-old
-USER app
-EXPOSE 8080
+COPY . .
+
+RUN CGO_ENABLED=1 go build -tags vips -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker
+
+FROM debian:trixie-slim AS worker
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libvips42t64 \
+        libheif-plugin-aomenc \
+        libheif-plugin-dav1d \
+        poppler-utils \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 worker \
+    && useradd --system --uid 10001 --gid worker --home-dir /nonexistent --shell /usr/sbin/nologin worker
+
+COPY --from=worker-builder /out/worker /worker
+
+USER 10001:10001
+EXPOSE 8092
+ENTRYPOINT ["/worker"]
+
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=builder /out/api /api
+COPY --from=builder /out/admin /admin
+COPY --from=builder /out/migrate /migrate
+
+USER nonroot:nonroot
+EXPOSE 8091
 ENTRYPOINT ["/api"]

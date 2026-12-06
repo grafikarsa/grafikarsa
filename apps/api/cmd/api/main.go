@@ -1,104 +1,209 @@
+// Command api runs the Grafikarsa HTTP API.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"grafikarsa/api/internal/cache"
-	"grafikarsa/api/internal/config"
-	"grafikarsa/api/internal/db"
-	apiphttp "grafikarsa/api/internal/http"
-	"grafikarsa/api/internal/observability"
-	"grafikarsa/api/internal/repo"
-	"grafikarsa/api/internal/storage"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/academic"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/audit"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/auth"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/content"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/media"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/profiles"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/roles"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/taxonomy"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/domain/users"
+	apirouter "github.com/grafikarsa/grafikarsa/apps/api/internal/http"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/health"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/jobs"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/cache"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/config"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/db"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/logger"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/password"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/ratelimit"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/secretbox"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/storage"
+	dbstore "github.com/grafikarsa/grafikarsa/apps/api/internal/store"
 )
 
-func main() {
-	// Mode healthcheck untuk distroless (tanpa shell/curl):
-	//   /api -healthcheck  -> exit 0 bila /health 200.
-	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
-		client := &http.Client{Timeout: 3 * time.Second}
-		res, err := client.Get("http://127.0.0.1:8080/health")
-		if err != nil {
-			os.Exit(1)
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
+const startupTimeout = 10 * time.Second
 
-	// Log JSON terstruktur (mudah di-parse docker logs/Loki).
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+func main() {
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("config", "err", err)
+		fmt.Fprintln(os.Stderr, "config:", err)
 		os.Exit(1)
 	}
-	ctx := context.Background()
 
-	// Tracing OpenTelemetry (PRD §13.1, §17). Aktif hanya kalau
-	// OTEL_EXPORTER_OTLP_ENDPOINT di-set; kalau tidak, tracing no-op dan
-	// aplikasi jalan seperti biasa. Trace id tetap dikembalikan di header
-	// X-Trace-Id supaya log lokal bisa dikorelasikan.
-	svcName, otelEndpoint, sampleRatio := observability.TracingConfig()
-	shutdownTracing, err := observability.InitTracing(ctx, svcName, otelEndpoint, sampleRatio)
-	if err != nil {
-		slog.Error("tracing", "err", err)
-	}
-	defer func() {
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := shutdownTracing(sctx); err != nil {
-			slog.Warn("shutdown tracing", "err", err)
-		}
-	}()
+	log := logger.New(cfg.Env, cfg.LogLevel)
 
-	pool, err := db.NewPgxPool(ctx, cfg)
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), startupTimeout)
+	defer cancelStartup()
+
+	pool, err := db.Open(startupCtx, cfg.DatabaseURL)
 	if err != nil {
-		slog.Error("db", "err", err)
+		log.Error("postgres connection failed", "error", err)
 		os.Exit(1)
 	}
-	defer pool.Close()
 
-	c := cache.New(cfg)
-	defer c.Close()
-
-	st := storage.New(cfg)
-	if err := st.EnsureBucket(ctx); err != nil {
-		slog.Warn("storage: bucket belum siap", "err", err)
-	}
-	app := apiphttp.NewApp(cfg, repo.New(pool), c, st)
-	app.Tx = apiphttp.NewTxRunner(pool)
-
-	srv := &http.Server{
-		Addr:         ":8080",
-		Handler:      apiphttp.NewRouterFromApp(app),
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 30 * time.Second,
+	rdb, err := cache.Open(startupCtx, cfg.ValkeyURL)
+	if err != nil {
+		log.Error("valkey connection failed", "error", err)
+		pool.Close()
+		os.Exit(1)
 	}
 
-	go func() {
-		slog.Info("api listen", "addr", ":8080", "env", cfg.AppEnv)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("listen", "err", err)
+	store, err := storage.New(startupCtx,
+		cfg.S3Endpoint,
+		cfg.S3Region,
+		cfg.S3AccessKey,
+		cfg.S3SecretKey,
+		cfg.S3BucketPrivate,
+		cfg.S3BucketPublic,
+	)
+	if err != nil {
+		log.Error("storage client failed", "error", err)
+		pool.Close()
+		_ = rdb.Close()
+		os.Exit(1)
+	}
+
+	if !cfg.IsProduction() {
+		if err := store.EnsureBuckets(startupCtx); err != nil {
+			log.Error("ensure buckets failed", "error", err)
+			pool.Close()
+			_ = rdb.Close()
 			os.Exit(1)
 		}
+	}
+	cancelStartup()
+
+	checkers := []health.Checker{
+		health.CheckerFunc{N: "postgres", F: pool.Ping},
+		health.CheckerFunc{N: "valkey", F: func(ctx context.Context) error {
+			return rdb.Ping(ctx).Err()
+		}},
+		health.CheckerFunc{N: "storage", F: store.Ping},
+	}
+
+	limiter := ratelimit.New(rdb)
+	dataStore := dbstore.NewStore(pool)
+	hasher := password.NewHasher(password.DefaultParams, 0)
+	box, err := secretbox.New([]byte(cfg.SecretKey))
+	if err != nil {
+		log.Error("secretbox failed", "error", err)
+		pool.Close()
+		_ = rdb.Close()
+		os.Exit(1)
+	}
+	authService, err := auth.NewService(
+		dataStore,
+		rdb,
+		hasher,
+		limiter,
+		auth.Config{RecoverySecret: []byte(cfg.SecretKey)},
+		log,
+	)
+	if err != nil {
+		log.Error("auth service failed", "error", err)
+		pool.Close()
+		_ = rdb.Close()
+		os.Exit(1)
+	}
+
+	academicService := academic.NewService(dataStore)
+	usersService := users.NewService(dataStore, authService, hasher, box)
+	profilesService := profiles.NewService(dataStore, authService)
+	rolesService := roles.NewService(dataStore, authService)
+	auditService := audit.NewService(dataStore)
+
+	// The API only inserts jobs. Workers live in cmd/worker; the insert client
+	// still needs the shared registry so job argument types stay consistent.
+	jobRegistry := jobs.NewRegistry()
+	// Register the job args types so the insert client accepts them. The API
+	// never starts these workers; execution happens in cmd/worker.
+	jobs.Register(jobRegistry, &users.ImportCommitWorker{})
+	jobs.Register(jobRegistry, &media.ProcessWorker{Logger: log})
+	insertClient, err := jobs.NewInsertClient(pool, jobRegistry, log)
+	if err != nil {
+		log.Error("river insert client failed", "error", err)
+		pool.Close()
+		_ = rdb.Close()
+		os.Exit(1)
+	}
+	importer := users.NewImporter(usersService, insertClient)
+	mediaService := media.NewService(dataStore, store, insertClient, limiter, rdb)
+	taxonomyService := taxonomy.NewService(dataStore, taxonomy.NewValkeyCache(rdb))
+	contentService := content.NewService(dataStore)
+
+	srv := &http.Server{
+		Addr: cfg.HTTPAddr,
+		Handler: apirouter.NewRouter(apirouter.RouterDeps{
+			Logger:         log,
+			Checkers:       checkers,
+			Auth:           authService,
+			Academic:       academicService,
+			Users:          usersService,
+			Profiles:       profilesService,
+			Imports:        importer,
+			Roles:          rolesService,
+			Audit:          auditService,
+			Media:          mediaService,
+			Taxonomy:       taxonomyService,
+			Content:        contentService,
+			Limiter:        limiter,
+			AllowedOrigins: cfg.AllowedOrigins,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serveErr := make(chan error, 1)
+	log.Info("server started", "addr", cfg.HTTPAddr)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+		}
 	}()
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	exitCode := 0
+	select {
+	case err := <-serveErr:
+		log.Error("server failed", "error", err)
+		exitCode = 1
+	case <-signalCtx.Done():
+		log.Info("shutdown signal received")
+	}
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancelShutdown()
+
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		log.Error("server shutdown failed", "error", err)
+		exitCode = 1
+	}
+
+	pool.Close()
+	if err := rdb.Close(); err != nil {
+		log.Warn("valkey close failed", "error", err)
+	}
+
+	log.Info("server stopped")
+
+	if exitCode != 0 {
+		os.Exit(exitCode)
 	}
 }
