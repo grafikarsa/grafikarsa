@@ -261,3 +261,140 @@ CREATE UNIQUE INDEX role_grants_active_key
   ON role_grants (user_id, role, coalesce(major_id, '00000000-0000-0000-0000-000000000000'::uuid))
   WHERE revoked_at IS NULL;
 CREATE INDEX role_grants_role ON role_grants (role, major_id) WHERE revoked_at IS NULL;
+
+-- =====================================================================
+-- 4. Media
+-- =====================================================================
+
+-- File asli selalu di bucket privat. Turunan (varian) untuk karya tayang disalin ke bucket publik.
+CREATE TABLE media (
+  id                uuid PRIMARY KEY DEFAULT uuidv7(),
+  owner_id          uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  purpose           text NOT NULL CHECK (purpose IN (
+                      'avatar', 'banner', 'work_cover', 'work_block', 'group_avatar', 'group_banner', 'feedback')),
+  kind              text NOT NULL CHECK (kind IN ('image', 'pdf', 'doc', 'ppt')),
+  mime_type         text NOT NULL,                     -- hasil deteksi isi, bukan dari klien
+  size_bytes        bigint NOT NULL CHECK (size_bytes > 0),
+  sha256            bytea NOT NULL,
+  original_filename text CHECK (char_length(original_filename) <= 255),
+  storage_key       text NOT NULL UNIQUE,              -- kunci di bucket privat
+  status            text NOT NULL DEFAULT 'diunggah'
+                    CHECK (status IN ('diunggah', 'diproses', 'siap', 'gagal', 'dikarantina')),
+  width             integer,
+  height            integer,
+  blurhash          text,
+  dominant_color    text CHECK (dominant_color ~ '^#[0-9A-F]{6}$'),
+  page_count        integer,                           -- PDF
+  is_public         boolean NOT NULL DEFAULT false,    -- varian sudah disalin ke bucket publik
+  failure_reason    text,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  processed_at      timestamptz,
+  legacy_v1_key     text UNIQUE                        -- kunci objek MinIO v1
+);
+CREATE INDEX media_owner ON media (owner_id, created_at DESC);
+CREATE INDEX media_status ON media (status) WHERE status IN ('diunggah', 'diproses');
+
+CREATE TABLE media_variants (
+  media_id    uuid NOT NULL REFERENCES media (id) ON DELETE CASCADE,
+  name        text NOT NULL CHECK (name IN ('thumb', 'sm', 'md', 'lg', 'xl', 'cover_4x3', 'cover_16x9', 'pdf_preview')),
+  format      text NOT NULL CHECK (format IN ('avif', 'webp', 'jpeg', 'png')),
+  width       integer NOT NULL,
+  height      integer NOT NULL,
+  size_bytes  bigint NOT NULL,
+  storage_key text NOT NULL,                           -- kunci di bucket privat
+  public_key  text,                                    -- kunci di bucket publik bila sudah dipublikasikan
+  PRIMARY KEY (media_id, name, format)
+);
+
+ALTER TABLE users  ADD FOREIGN KEY (avatar_media_id) REFERENCES media (id) ON DELETE SET NULL;
+ALTER TABLE users  ADD FOREIGN KEY (banner_media_id) REFERENCES media (id) ON DELETE SET NULL;
+ALTER TABLE majors ADD FOREIGN KEY (avatar_media_id) REFERENCES media (id) ON DELETE SET NULL;
+ALTER TABLE majors ADD FOREIGN KEY (banner_media_id) REFERENCES media (id) ON DELETE SET NULL;
+ALTER TABLE classes ADD FOREIGN KEY (avatar_media_id) REFERENCES media (id) ON DELETE SET NULL;
+ALTER TABLE classes ADD FOREIGN KEY (banner_media_id) REFERENCES media (id) ON DELETE SET NULL;
+
+-- =====================================================================
+-- 5. Tag, template, dan proyek
+-- =====================================================================
+
+CREATE TABLE tags (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  name        text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 40),
+  slug        text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  is_active   boolean NOT NULL DEFAULT true,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  legacy_v1_id uuid UNIQUE
+);
+CREATE UNIQUE INDEX tags_name_key ON tags (lower(name));
+
+CREATE TABLE templates (
+  id                 uuid PRIMARY KEY DEFAULT uuidv7(),
+  name               text NOT NULL CHECK (char_length(name) BETWEEN 3 AND 100),
+  description        text CHECK (char_length(description) <= 1000),
+  scope              text NOT NULL CHECK (scope IN ('pribadi', 'jurusan', 'sekolah')),
+  major_id           uuid REFERENCES majors (id) ON DELETE RESTRICT,
+  owner_id           uuid NOT NULL REFERENCES users (id),
+  available_for_free boolean NOT NULL DEFAULT false,   -- bisa dipilih untuk karya bebas
+  current_version    integer NOT NULL DEFAULT 1,
+  archived_at        timestamptz,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  legacy_v1_series_id uuid UNIQUE,
+  CHECK ((scope = 'jurusan') = (major_id IS NOT NULL))
+);
+CREATE TRIGGER templates_updated_at BEFORE UPDATE ON templates FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- Versi template tidak bisa diubah; mengubah template = versi baru. Karya menyimpan versi yang dipakai.
+-- slots: [{"key": "ringkasan", "type": "text", "hint": "Judul dan ringkasan proyek", "required": true}, ...]
+CREATE TABLE template_versions (
+  id           uuid PRIMARY KEY DEFAULT uuidv7(),
+  template_id  uuid NOT NULL REFERENCES templates (id) ON DELETE CASCADE,
+  version      integer NOT NULL CHECK (version >= 1),
+  slots        jsonb NOT NULL CHECK (jsonb_typeof(slots) = 'array' AND jsonb_array_length(slots) BETWEEN 1 AND 40),
+  created_by   uuid NOT NULL REFERENCES users (id),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (template_id, version)
+);
+
+CREATE TABLE projects (
+  id               uuid PRIMARY KEY DEFAULT uuidv7(),
+  slug             text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(slug) <= 120),
+  name             text NOT NULL CHECK (char_length(name) BETWEEN 3 AND 120),
+  description      text CHECK (char_length(description) <= 2000),
+  scope            text NOT NULL CHECK (scope IN ('kelas', 'jurusan', 'sekolah')),
+  major_id         uuid REFERENCES majors (id) ON DELETE RESTRICT,
+  template_id      uuid REFERENCES templates (id) ON DELETE SET NULL,
+  reviewer_mode    text NOT NULL DEFAULT 'pengelola' CHECK (reviewer_mode IN ('pengelola', 'guru_pengampu')),
+  deadline_at      timestamptz,
+  status           text NOT NULL DEFAULT 'dibuka' CHECK (status IN ('dibuka', 'ditutup', 'diarsipkan')),
+  created_by       uuid NOT NULL REFERENCES users (id),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  legacy_v1_series_id uuid UNIQUE,
+  CHECK ((scope = 'jurusan') = (major_id IS NOT NULL))
+);
+CREATE INDEX projects_status ON projects (status, deadline_at);
+CREATE TRIGGER projects_updated_at BEFORE UPDATE ON projects FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- Sasaran proyek. Siswa termasuk sasaran bila kelasnya saat ini cocok dengan salah satu baris.
+-- Contoh: tugas kelas → (class_id); jurusan RPL kelas XI → (major_id, grade); sekolah kelas XI dan XII → (grade) dua baris.
+CREATE TABLE project_targets (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  project_id  uuid NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  class_id    uuid REFERENCES classes (id) ON DELETE CASCADE,
+  major_id    uuid REFERENCES majors (id) ON DELETE CASCADE,
+  grade       smallint CHECK (grade IN (10, 11, 12)),
+  CHECK (class_id IS NULL OR (major_id IS NULL AND grade IS NULL))
+);
+CREATE INDEX project_targets_project ON project_targets (project_id);
+
+-- Pengelola dan reviewer tambahan proyek (pembuat otomatis menjadi pengelola).
+CREATE TABLE project_reviewers (
+  project_id  uuid NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  is_manager  boolean NOT NULL DEFAULT false,
+  added_by    uuid REFERENCES users (id),
+  added_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX project_reviewers_user ON project_reviewers (user_id);
