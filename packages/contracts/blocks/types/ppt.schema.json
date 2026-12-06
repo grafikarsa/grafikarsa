@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/ppt.schema.json",
+  "title": "Block presentasi",
+  "description": "Unggahan file PowerPoint, atau tautan Google Slides.",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false, "required": ["source", "mediaId"],
+      "properties": {
+        "source": { "const": "upload" },
+        "mediaId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "title": { "$ref": "common.schema.json#/$defs/shortText" }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false, "required": ["source", "url"],
+      "properties": {
+        "source": { "const": "google_slides" },
+        "url": { "type": "string", "maxLength": 1000, "pattern": "^https://docs\\.google\\.com/presentation/d/[A-Za-z0-9_-]+(/[^\\s]*)?$" },
+        "title": { "$ref": "common.schema.json#/$defs/shortText" }
+      }
+    }
+  ]
+}

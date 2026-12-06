@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/body.schema.json",
+  "title": "Isi versi karya (work_versions.body)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "blocks"
+  ],
+  "properties": {
+    "blocks": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/block"
+      }
+    }
+  },
+  "$defs": {
+    "blockId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,36}$",
+      "description": "ID stabil per block, dibuat klien; dipakai untuk catatan reviewer dan perbandingan revisi"
+    },
+    "blockType": {
+      "enum": [
+        "text",
+        "image",
+        "youtube",
+        "pdf",
+        "doc",
+        "ppt",
+        "figma",
+        "canva",
+        "button",
+        "table"
+      ]
+    },
+    "block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "text"
+            },
+            "data": {
+              "$ref": "types/text.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "image"
+            },
+            "data": {
+              "$ref": "types/image.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "youtube"
+            },
+            "data": {
+              "$ref": "types/youtube.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "pdf"
+            },
+            "data": {
+              "$ref": "types/pdf.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "doc"
+            },
+            "data": {
+              "$ref": "types/doc.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "ppt"
+            },
+            "data": {
+              "$ref": "types/ppt.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "figma"
+            },
+            "data": {
+              "$ref": "types/figma.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "canva"
+            },
+            "data": {
+              "$ref": "types/canva.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "button"
+            },
+            "data": {
+              "$ref": "types/button.schema.json"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "data"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/blockId"
+            },
+            "type": {
+              "const": "table"
+            },
+            "data": {
+              "$ref": "types/table.schema.json"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

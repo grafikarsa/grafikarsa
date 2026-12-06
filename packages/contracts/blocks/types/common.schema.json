@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/common.schema.json",
+  "title": "Definisi bersama block",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "maxLength": 1000,
+      "pattern": "^https://[^\\s]+$"
+    },
+    "shortText": { "type": "string", "maxLength": 200 },
+    "caption": { "type": "string", "maxLength": 300 },
+    "alt": { "type": "string", "maxLength": 300 }
+  }
+}

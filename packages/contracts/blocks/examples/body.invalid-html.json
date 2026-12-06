@@ -1,0 +1,1 @@
+{ "blocks": [ { "id": "b_xss0000001", "type": "text", "data": { "content": "<img src=x onerror=alert(1)>" } } ] }

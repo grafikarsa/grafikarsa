@@ -1,0 +1,19 @@
+{
+  "blocks": [
+    { "id": "b_ringkasan01", "type": "text", "data": { "doc": { "type": "doc", "content": [
+      { "type": "heading", "attrs": { "level": 2 }, "content": [ { "type": "text", "text": "Latar belakang" } ] },
+      { "type": "paragraph", "content": [
+        { "type": "text", "text": "Antrean kantin bisa mencapai " },
+        { "type": "text", "text": "15 menit", "marks": [ { "type": "bold" } ] },
+        { "type": "text", "text": ". Lihat " },
+        { "type": "text", "text": "repositori", "marks": [ { "type": "link", "attrs": { "href": "https://github.com/contoh/kasir" } } ] }
+      ] },
+      { "type": "bulletList", "content": [ { "type": "listItem", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "Wawancara penjual" } ] } ] } ] }
+    ] } } },
+    { "id": "b_gambar0001", "type": "image", "data": { "mediaId": "01938f2a-7b6c-7d00-8a1e-3c4d5e6f7a8b", "alt": "Halaman kasir", "caption": "Tampilan kasir" } },
+    { "id": "b_video00001", "type": "youtube", "data": { "videoId": "dQw4w9WgXcQ", "title": "Demo" } },
+    { "id": "b_slides0001", "type": "ppt", "data": { "source": "google_slides", "url": "https://docs.google.com/presentation/d/1AbCdEf/edit" } },
+    { "id": "b_tombol0001", "type": "button", "data": { "label": "Coba demo", "url": "https://kasir-kantin.vercel.app" } },
+    { "id": "b_tabel00001", "type": "table", "data": { "headers": ["Fitur", "Status"], "rows": [["Rekap harian", "Selesai"]] } }
+  ]
+}

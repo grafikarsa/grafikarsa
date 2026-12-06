@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/youtube.schema.json",
+  "title": "Block video YouTube",
+  "description": "Hanya ID video; URL embed dibentuk renderer (youtube-nocookie.com).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["videoId"],
+  "properties": {
+    "videoId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{11}$" },
+    "title": { "$ref": "common.schema.json#/$defs/shortText" }
+  }
+}
