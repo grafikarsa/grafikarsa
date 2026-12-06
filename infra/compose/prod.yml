@@ -1,0 +1,168 @@
+# Stack produksi Grafikarsa (rebuild).
+#
+# Hanya Caddy yang membuka port, dan hanya di loopback host; TLS dipegang Nginx
+# host yang meneruskan request ke 127.0.0.1:${GK_PROXY_PORT:-8081}.
+# Project name diberikan oleh pemanggil (Makefile atau workflow deploy):
+#   docker compose --env-file .env.prod -f infra/compose/prod.yml -p grafikarsa-next up -d --wait
+#
+# Semua image produksi memakai tag yang pasti (GK_IMAGE_TAG), tidak pernah latest.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GK_PROXY_PORT:-8081}:80"
+    environment:
+      GK_S3_BUCKET_PUBLIC: ${GK_S3_BUCKET_PUBLIC:-gk-public}
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /config
+    mem_limit: 128m
+    logging: *default-logging
+    networks:
+      - edge
+      - media
+    depends_on:
+      - web
+      - api
+
+  web:
+    image: ${GK_WEB_IMAGE:-ghcr.io/grafikarsa/grafikarsa-web}:${GK_IMAGE_TAG:?GK_IMAGE_TAG wajib diisi}
+    restart: unless-stopped
+    environment:
+      GK_INTERNAL_API_URL: http://api:8091/api/v1
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 384m
+    logging: *default-logging
+    networks:
+      - edge
+
+  api:
+    image: ${GK_API_IMAGE:-ghcr.io/grafikarsa/grafikarsa-api}:${GK_IMAGE_TAG:?GK_IMAGE_TAG wajib diisi}
+    restart: unless-stopped
+    # Always started with --env-file .env.prod in production. required: false only
+    # keeps `docker compose config` runnable for validation without the secret file.
+    env_file:
+      - path: ../../.env.prod
+        required: false
+    environment:
+      GK_ENV: production
+      GK_HTTP_ADDR: ":8091"
+      # Hanya Caddy (subnet edge) yang boleh mengirim header proxy.
+      GK_TRUSTED_PROXIES: 172.30.10.0/24
+      GK_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      GK_S3_ENDPOINT: http://rustfs:9000
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 384m
+    logging: *default-logging
+    networks:
+      - edge
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  migrate:
+    image: ${GK_API_IMAGE:-ghcr.io/grafikarsa/grafikarsa-api}:${GK_IMAGE_TAG:?GK_IMAGE_TAG wajib diisi}
+    restart: unless-stopped
+    entrypoint: ["/app/migrate"]
+    command: ["up"]
+    profiles: ["tools"]
+    # Always started with --env-file .env.prod in production. required: false only
+    # keeps `docker compose config` runnable for validation without the secret file.
+    env_file:
+      - path: ../../.env.prod
+        required: false
+    environment:
+      GK_ENV: production
+      GK_HTTP_ADDR: ":8091"
+      GK_TRUSTED_PROXIES: 172.30.10.0/24
+      GK_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      GK_S3_ENDPOINT: http://rustfs:9000
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    logging: *default-logging
+    networks:
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 1g
+    logging: *default-logging
+    networks:
+      - data
+
+  rustfs:
+    image: rustfs/rustfs:1.0.4
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${GK_S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${GK_S3_SECRET_KEY}
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_VOLUMES: /data
+    volumes:
+      - rustfsdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 512m
+    logging: *default-logging
+    networks:
+      - data
+      - media
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  media:
+    ipam:
+      config:
+        - subnet: 172.30.11.0/24
+  data:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.12.0/24
+
+volumes:
+  pgdata:
+  rustfsdata:
+  caddydata:
