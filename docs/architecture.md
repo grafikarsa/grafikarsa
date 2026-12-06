@@ -179,4 +179,5 @@ Deploy dari rebuild **tidak boleh menyentuh server produksi sebelum go-live**. T
    Secret ini baru diisi saat go-live.
 
 Workflow `deploy.yml` milik v1 di `main` sudah dinonaktifkan dan tidak dipakai lagi. Nama file deploy rebuild sengaja dibedakan
-(`deploy-production.yml`) supaya tidak tercampur dengan status workflow lama.
+(`deploy-production.yml`) supaya tidak tercampur dengan status workflow lama. Panduan teknis stack produksi (struktur, jaringan,
+uji lokal, dan prosedur deploy) ada di [../infra/production.md](../infra/production.md).
