@@ -1,0 +1,20 @@
+# Override khusus uji lokal: bangun image web dan api dari sumber repo.
+# Dipakai bersama infra/compose/prod.yml lewat target Makefile prod-local-up.
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    image: grafikarsa-local/web:local
+
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: grafikarsa-local/api:local
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: grafikarsa-local/api:local

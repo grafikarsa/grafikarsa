@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 
 COMPOSE_DEV := docker compose --env-file .env -f infra/compose/dev.yml -p grafikarsa-dev
+COMPOSE_PROD_LOCAL := docker compose --env-file .env.prod -f infra/compose/prod.yml -f infra/compose/prod.local.yml -p grafikarsa-prodlocal
 
 .PHONY: help dev-init dev-up dev-down dev-reset generate migrate-new migrate-up migrate-down lint test check
 
@@ -33,6 +34,19 @@ dev-reset: ## Hapus data dev lalu nyalakan ulang layanan dev
 .PHONY: web-dev
 web-dev: ## Jalankan web di :3020
 	pnpm --filter web dev
+
+.PHONY: prod-local-up
+prod-local-up: ## Uji stack produksi secara lokal (butuh .env.prod)
+	@if [ ! -f .env.prod ]; then \
+		echo "Berkas .env.prod belum ada. Salin dulu: cp .env.prod.example .env.prod, lalu isi nilainya." >&2; \
+		exit 1; \
+	fi
+	GK_IMAGE_TAG=local $(COMPOSE_PROD_LOCAL) up -d --build --wait
+	GK_IMAGE_TAG=local $(COMPOSE_PROD_LOCAL) run --rm migrate up
+
+.PHONY: prod-local-down
+prod-local-down: ## Matikan stack produksi lokal beserta volumenya
+	GK_IMAGE_TAG=local $(COMPOSE_PROD_LOCAL) down -v
 
 generate: ## Generate kode OpenAPI (Go dan web) serta sqlc
 	cd apps/api && go generate ./internal/http/apigen/
