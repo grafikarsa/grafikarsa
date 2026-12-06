@@ -34,7 +34,7 @@ export function LeftNav({
         </span>
       </Link>
 
-      <div className="mt-3 flex flex-col gap-4">
+      <div className="mt-2 flex flex-col gap-2">
         {groups.map((group) => (
           <div key={group.key}>
             {group.label ? (
@@ -42,7 +42,7 @@ export function LeftNav({
                 {group.label}
               </p>
             ) : null}
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-0.5">
               {group.items.map((item) => {
                 const isActive = item.key === active;
 
@@ -54,7 +54,7 @@ export function LeftNav({
                       title={item.label}
                       aria-current={isActive ? "page" : undefined}
                       className={cn(
-                        "flex items-center justify-center gap-4 rounded-full p-3 hover:bg-muted xl:justify-start xl:px-4",
+                        "flex items-center justify-center gap-4 rounded-full p-2.5 hover:bg-muted xl:justify-start xl:px-4",
                         isActive ? "font-bold" : "font-normal",
                       )}
                     >

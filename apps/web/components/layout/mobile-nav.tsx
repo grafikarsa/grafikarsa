@@ -222,7 +222,7 @@ export function MobileNav({
         <Button
           asChild
           size="icon"
-          className="fixed right-4 bottom-20 z-40 size-14 rounded-full shadow-lg"
+          className="fixed right-4 bottom-20 z-40 size-14 rounded-full shadow-lg md:hidden"
         >
           <Link href="/studio?baru=1" aria-label="Buat karya">
             <Plus aria-hidden="true" className="size-7" />
