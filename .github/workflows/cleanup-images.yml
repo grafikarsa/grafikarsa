@@ -1,0 +1,32 @@
+name: cleanup-images
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    name: Hapus versi tanpa tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    strategy:
+      matrix:
+        package:
+          - grafikarsa-api
+          - grafikarsa-web
+    steps:
+      # ghcr-cleanup-action memahami image index (SBOM/provenance dan manifest anak),
+      # jadi manifest milik image bertag tidak ikut terhapus.
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          package: ${{ matrix.package }}
+          delete-untagged: true
+          delete-ghost-images: true
+          delete-partial-images: true
+          token: ${{ secrets.GITHUB_TOKEN }}

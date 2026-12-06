@@ -27,4 +27,20 @@ make dev-reset  # menghapus semua data dev lalu menyalakan ulang
 Konfigurasi bucket ada di `scripts/dev-buckets.sh`; nama bucket mengikuti `.env`
 (`GK_S3_BUCKET_PRIVATE` dan `GK_S3_BUCKET_PUBLIC`).
 
+## Image produksi
+
+Image publik disimpan di GHCR organisasi `grafikarsa`:
+
+| Image | Dockerfile |
+|---|---|
+| `ghcr.io/grafikarsa/grafikarsa-api` | `apps/api/Dockerfile` |
+| `ghcr.io/grafikarsa/grafikarsa-web` | `apps/web/Dockerfile` |
+
+Build lokal dari root repo (konteks build selalu root repo):
+
+```sh
+docker build -f apps/api/Dockerfile -t grafikarsa-api .
+docker build -f apps/web/Dockerfile -t grafikarsa-web .
+```
+
 Compose untuk produksi dibuat di M0-13.
