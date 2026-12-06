@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/doc.schema.json",
+  "title": "Block dokumen Word",
+  "description": "File diunggah lewat API; ditampilkan sebagai pratinjau + tautan unduh, tidak pernah sebagai HTML.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mediaId"],
+  "properties": {
+    "mediaId": { "$ref": "common.schema.json#/$defs/uuid" },
+    "title": { "$ref": "common.schema.json#/$defs/shortText" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/image.schema.json",
+  "title": "Block gambar",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mediaId", "alt"],
+  "properties": {
+    "mediaId": { "$ref": "common.schema.json#/$defs/uuid" },
+    "alt": { "$ref": "common.schema.json#/$defs/alt" },
+    "caption": { "$ref": "common.schema.json#/$defs/caption" }
+  }
+}
