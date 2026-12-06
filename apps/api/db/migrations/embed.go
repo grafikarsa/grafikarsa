@@ -1,9 +1,9 @@
-// Package dbmigrations membungkus file migrasi goose agar bisa di-embed.
-// File SQL tinggal di sini (di-track git) supaya build bersih tidak butuh
-// langkah salin manual.
-package dbmigrations
+// Package migrations embeds the goose SQL migrations.
+package migrations
 
 import "embed"
 
+// FS contains every goose SQL migration file.
+//
 //go:embed *.sql
 var FS embed.FS
