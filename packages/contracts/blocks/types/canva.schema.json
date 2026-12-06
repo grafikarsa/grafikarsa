@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/canva.schema.json",
+  "title": "Block Canva",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["url"],
+  "properties": {
+    "url": { "type": "string", "maxLength": 1000, "pattern": "^https://(www\\.canva\\.com/design/[^\\s]+|canva\\.link/[^\\s]+)$" },
+    "title": { "$ref": "common.schema.json#/$defs/shortText" }
+  }
+}

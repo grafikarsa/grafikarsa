@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/button.schema.json",
+  "title": "Block tombol tautan",
+  "description": "Tombol ke situs luar (demo, repositori, dll.). Dibuka di tab baru dengan rel=\"noopener noreferrer nofollow ugc\".",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["label", "url"],
+  "properties": {
+    "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "url": { "type": "string", "maxLength": 1000, "pattern": "^https?://[^\\s]+$" }
+  }
+}
