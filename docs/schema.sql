@@ -718,7 +718,7 @@ CREATE INDEX feedback_status ON feedback (status, created_at DESC);
 
 -- Pengaturan aplikasi. Kunci: 'queue.warn_days', 'queue.danger_days', 'upload.image_max_mb', ...
 CREATE TABLE settings (
-  key         text PRIMARY KEY CHECK (key ~ '^[a-z_]+(\.[a-z_]+)+$'),
+  key         text PRIMARY KEY CHECK (key ~ '^[a-z_]+(\.[a-z0-9_]+)+$'),
   value       jsonb NOT NULL,
   updated_by  uuid REFERENCES users (id),
   updated_at  timestamptz NOT NULL DEFAULT now()

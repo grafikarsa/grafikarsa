@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/grafikarsa/grafikarsa/apps/api/db/migrations"
+	"github.com/grafikarsa/grafikarsa/apps/api/db/seeds"
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/config"
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/db"
 )
@@ -29,6 +31,7 @@ Perintah:
   up            Terapkan semua migrasi goose, lalu migrasi River
   down          Batalkan satu migrasi goose terakhir
   status        Tampilkan status migrasi goose
+  seed          Isi data awal (idempoten)
   create <nama> Buat file migrasi goose baru (nama snake_case)`
 
 const migrationsDir = "db/migrations"
@@ -74,6 +77,11 @@ func run(ctx context.Context, args []string) error {
 			return errors.New(usage)
 		}
 		return status(ctx)
+	case "seed":
+		if len(args) != 1 {
+			return errors.New(usage)
+		}
+		return seed(ctx)
 	default:
 		return fmt.Errorf("perintah %q tidak dikenal\n\n%s", args[0], usage)
 	}
@@ -166,6 +174,60 @@ func status(ctx context.Context) error {
 	}
 	fmt.Printf("%d dari %d migrasi diterapkan.\n", applied, len(statuses))
 
+	return nil
+}
+
+// seed applies every embedded seed file in file name order. Each file runs in
+// its own transaction, so a failing file leaves earlier files applied.
+func seed(ctx context.Context) error {
+	pool, provider, err := open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	defer provider.Close()
+
+	names, err := fs.Glob(seeds.FS, "*.sql")
+	if err != nil {
+		return fmt.Errorf("baca file seed: %w", err)
+	}
+	if len(names) == 0 {
+		fmt.Println("Tidak ada file seed.")
+		return nil
+	}
+
+	for _, name := range names {
+		body, err := seeds.FS.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("baca file seed %s: %w", name, err)
+		}
+		if err := applySeedFile(ctx, pool, string(body)); err != nil {
+			return fmt.Errorf("seed %s: %w", name, err)
+		}
+		fmt.Printf("seed %s selesai\n", name)
+	}
+
+	fmt.Printf("Seed selesai: %d file.\n", len(names))
+	return nil
+}
+
+// applySeedFile executes one seed file in a single transaction. pgx uses the
+// simple query protocol when no arguments are passed, so a file may contain
+// multiple statements.
+func applySeedFile(ctx context.Context, pool *pgxpool.Pool, body string) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, body); err != nil {
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+		return err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
 	return nil
 }
 

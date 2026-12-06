@@ -52,6 +52,15 @@ sqlc: ## Generate kode sqlc dari db/queries
 migrate-status: ## Status migrasi di DB dev
 	cd apps/api && go run ./cmd/migrate status
 
+.PHONY: seed
+seed: ## Isi data awal (idempoten)
+	cd apps/api && go run ./cmd/migrate seed
+
+.PHONY: admin-create
+admin-create: ## Buat admin pertama: make admin-create NAME="Nama" USERNAME=admin.sekolah
+	@test -n "$(NAME)" -a -n "$(USERNAME)" || (echo 'Pakai: make admin-create NAME="Nama Admin" USERNAME=admin.sekolah' >&2; exit 2)
+	cd apps/api && go run ./cmd/admin create --name "$(NAME)" --username "$(USERNAME)"
+
 lint: ## Jalankan golangci-lint, ESLint, dan lint OpenAPI
 	@echo "lint belum tersedia (dibuat di M0-11)." >&2; exit 1
 

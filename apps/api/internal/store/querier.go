@@ -6,9 +6,13 @@ package store
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 type Querier interface {
+	CreateBootstrapUser(ctx context.Context, arg CreateBootstrapUserParams) (uuid.UUID, error)
+	GrantRole(ctx context.Context, arg GrantRoleParams) error
 	ListMajors(ctx context.Context) ([]ListMajorsRow, error)
 }
 
