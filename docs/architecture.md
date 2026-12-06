@@ -35,6 +35,31 @@ Semua di `grafikarsa.com`:
   untuk selain gambar. File pengguna tidak pernah tampil sebagai HTML di domain utama.
 - Nginx host wajib punya `client_max_body_size` yang cocok dengan batas unggahan (pelajaran insiden 6 Des 2026).
 
+### 2.1 Jaringan internal
+
+**Hanya Caddy yang membuka port.** Di server sekarang port Caddy diikat ke `127.0.0.1` saja, karena TLS dipegang Nginx host.
+(Catatan v1: port 8081 milik Caddy v1 terbuka di `0.0.0.0` dan bisa diakses langsung lewat HTTP tanpa TLS; rebuild tidak boleh mengulanginya.)
+
+```
+internet ──443──> Nginx host ──127.0.0.1:8081──> caddy ─┬─> web:3000      (/*)
+                                                         ├─> api:8080      (/api/*)
+                                                         └─> rustfs:9000   (/media/*, hanya GET/HEAD bucket publik)
+
+web ──> api:8080            render di server memanggil API lewat jaringan internal
+api, worker ──> postgres:5432, rustfs:9000
+```
+
+| Jaringan Docker | Anggota | Alasan |
+|---|---|---|
+| `edge` | caddy, web, api | Jalur request dari luar |
+| `media` | caddy, rustfs | Caddy hanya perlu membaca bucket publik |
+| `data` (internal: tanpa akses keluar) | api, worker, postgres, rustfs | Web tidak bisa menyentuh database atau storage |
+
+- Postgres, RustFS (API S3 dan konsolnya), worker, dan API tidak punya port yang dipublikasikan ke host.
+- Caddy hanya meneruskan `GET`/`HEAD` ke `/<bucket-publik>/…` di RustFS; path lain dan metode lain ditolak.
+- Endpoint internal API (health detail, metrik) diblok di Caddy untuk request dari luar.
+- Akses admin ke Postgres atau konsol RustFS hanya lewat SSH tunnel.
+
 ## 3. Server
 
 Target awal adalah server produksi sekarang: Ubuntu 22.04, 4 core, RAM 4 GB, disk 50 GB (terpakai 83%), dipakai
@@ -72,7 +97,8 @@ bersama aplikasi lain (`sipodi`). Konsekuensinya:
 
 ## 7. Unggahan
 
-1. Browser mengunggah lewat API (streaming) atau presigned POST dengan policy yang mengunci ukuran dan jenis.
+1. Browser mengunggah ke API (`POST /api/v1/media`, streaming). Tidak ada presigned URL; endpoint S3 RustFS tidak pernah
+   bisa dijangkau dari luar.
 2. API memeriksa isi file (magic bytes), bukan hanya ekstensi atau header.
 3. File masuk bucket privat; worker memproses (gambar di-re-encode, PDF dibuat thumbnail).
 4. Kuota harian per pengguna.
