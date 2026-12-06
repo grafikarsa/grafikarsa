@@ -23,7 +23,8 @@ description: Cara mengerjakan satu item roadmap Grafikarsa dari awal sampai PR s
 | Tooling/infra | `chore/<slug>`, `ci/<slug>`, `build/<slug>` |
 
 PR bertumpuk: branch kedua dibuat dari branch pertama, PR kedua memakai base = branch pertama, dan deskripsinya
-menyebut "Bertumpuk di atas #<nomor>". Setelah PR dasar di-merge, base PR berikutnya diubah ke `next`.
+menyebut "Bertumpuk di atas #<nomor>". **Sebelum** PR dasar di-merge dengan menghapus branch-nya, ubah dulu base PR
+berikutnya ke `next` (`gh pr edit <nomor> --base next`). Bila branch dasar terhapus duluan, GitHub menutup PR di atasnya.
 
 ## 3. Micro commit
 
