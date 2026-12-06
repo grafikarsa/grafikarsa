@@ -1,3 +1,5 @@
+// Package store provides the generated PostgreSQL queries and transaction
+// helpers.
 package store
 
 import (
@@ -54,7 +56,7 @@ func (s *Store) WithTxFunc(ctx context.Context, fn func(tx pgx.Tx, q *Queries) e
 
 	if err := fn(tx, New(tx)); err != nil {
 		if rbErr := tx.Rollback(context.WithoutCancel(ctx)); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
-			return fmt.Errorf("%w (rollback failed: %v)", err, rbErr)
+			return fmt.Errorf("%w (rollback failed: %w)", err, rbErr)
 		}
 		return err
 	}

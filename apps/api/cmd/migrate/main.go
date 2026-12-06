@@ -53,6 +53,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
+		//nolint:staticcheck // usage text is a multi-line help block, not an error message
 		return errors.New(usage)
 	}
 
@@ -64,21 +65,25 @@ func run(ctx context.Context, args []string) error {
 		return create(args[1])
 	case "up":
 		if len(args) != 1 {
+			//nolint:staticcheck // usage text is a multi-line help block, not an error message
 			return errors.New(usage)
 		}
 		return up(ctx)
 	case "down":
 		if len(args) != 1 {
+			//nolint:staticcheck // usage text is a multi-line help block, not an error message
 			return errors.New(usage)
 		}
 		return down(ctx)
 	case "status":
 		if len(args) != 1 {
+			//nolint:staticcheck // usage text is a multi-line help block, not an error message
 			return errors.New(usage)
 		}
 		return status(ctx)
 	case "seed":
 		if len(args) != 1 {
+			//nolint:staticcheck // usage text is a multi-line help block, not an error message
 			return errors.New(usage)
 		}
 		return seed(ctx)
@@ -93,7 +98,7 @@ func up(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	defer provider.Close()
+	defer func() { _ = provider.Close() }()
 
 	results, err := provider.Up(ctx)
 	if err != nil {
@@ -134,7 +139,7 @@ func down(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	defer provider.Close()
+	defer func() { _ = provider.Close() }()
 
 	result, err := provider.Down(ctx)
 	if err != nil {
@@ -155,7 +160,7 @@ func status(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	defer provider.Close()
+	defer func() { _ = provider.Close() }()
 
 	statuses, err := provider.Status(ctx)
 	if err != nil {
@@ -185,7 +190,7 @@ func seed(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	defer provider.Close()
+	defer func() { _ = provider.Close() }()
 
 	names, err := fs.Glob(seeds.FS, "*.sql")
 	if err != nil {
@@ -289,14 +294,14 @@ func create(name string) error {
 
 	filename := fmt.Sprintf("%05d_%s.sql", next, name)
 	path := filepath.Join(dir, filename)
-	if _, err := os.Stat(path); err == nil {
+	if _, err := os.Stat(path); err == nil { //nolint:gosec // path is built from a validated migration name
 		return fmt.Errorf("file migrasi %s sudah ada", path)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("periksa file migrasi: %w", err)
 	}
 
 	content := "-- +goose Up\n\n-- +goose Down\n"
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { //nolint:gosec // path is built from a validated migration name
 		return fmt.Errorf("tulis file migrasi: %w", err)
 	}
 

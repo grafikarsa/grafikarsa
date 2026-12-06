@@ -1,0 +1,29 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+    - unparam
+  exclusions:
+    generated: lax
+    paths:
+      - internal/http/apigen/apigen\.gen\.go
+      - internal/store/.*\.sql\.go
+      - internal/store/db\.go
+      - internal/store/models\.go
+      - internal/store/querier\.go
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/grafikarsa/grafikarsa

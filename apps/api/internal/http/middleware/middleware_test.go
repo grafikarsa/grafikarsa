@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,7 +17,7 @@ import (
 
 func TestRequestIDGenerates(t *testing.T) {
 	var captured string
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		captured = middleware.RequestIDFrom(r.Context())
 	}))
 
@@ -42,7 +43,7 @@ func TestRequestIDReusesValidHeader(t *testing.T) {
 	const id = "client-request-123"
 
 	var captured string
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		captured = middleware.RequestIDFrom(r.Context())
 	}))
 
@@ -63,7 +64,7 @@ func TestRequestIDReplacesInvalidHeader(t *testing.T) {
 	const id = "bad request id with spaces"
 
 	var captured string
-	handler := middleware.RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequestID(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		captured = middleware.RequestIDFrom(r.Context())
 	}))
 
@@ -131,8 +132,9 @@ func TestRecovererRepanicsAbortHandler(t *testing.T) {
 	}))
 
 	defer func() {
-		if recovered := recover(); recovered != http.ErrAbortHandler {
-			t.Errorf("recovered = %v, want http.ErrAbortHandler", recovered)
+		recoveredErr, ok := recover().(error)
+		if !ok || !errors.Is(recoveredErr, http.ErrAbortHandler) {
+			t.Errorf("recovered = %v, want http.ErrAbortHandler", recoveredErr)
 		}
 	}()
 

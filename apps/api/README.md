@@ -87,6 +87,19 @@ Handler ditulis di `internal/http/api/`. Jangan mengedit `apigen.gen.go`; file i
 - **M0-04**: kontrak OpenAPI dipasang dan handler `/health` memakai kode hasil generate.
 - **M0-05**: database, migrasi goose, dan sqlc ditambahkan.
 
+## Lint
+
+Repo memakai [golangci-lint](https://golangci-lint.run/) v2.15.0 dengan konfigurasi
+`apps/api/.golangci.yml`. Pasang versi yang sama:
+
+```sh
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+```
+
+`make lint` di root menjalankan golangci-lint, ESLint web, dan pemeriksaan kontrak.
+`make check` menjalankan seluruh pemeriksaan yang dipakai CI (generate, lint,
+typecheck, dan test).
+
 ## Pemeriksaan
 
 ```sh

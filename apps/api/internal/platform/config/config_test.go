@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const testDatabaseURL = "postgres://user:pass@localhost:5432/db?sslmode=disable"
+const testDatabaseURL = "postgres://user:pass@localhost:5432/db?sslmode=disable" //nolint:gosec // fictional test DSN, not a real credential
 
 func TestLoadDefaults(t *testing.T) {
 	t.Chdir(t.TempDir())

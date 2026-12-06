@@ -47,6 +47,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
+		//nolint:staticcheck // usage text is a multi-line help block, not an error message
 		return errors.New(usage)
 	}
 
@@ -71,6 +72,7 @@ func create(ctx context.Context, args []string) error {
 	_ = fs.Parse(args)
 
 	if fs.NArg() != 0 {
+		//nolint:staticcheck // usage text is a multi-line help block, not an error message
 		return errors.New(usage)
 	}
 	displayName := strings.TrimSpace(*name)
@@ -128,7 +130,7 @@ func create(ctx context.Context, args []string) error {
 	})
 	if err != nil {
 		if isUsernameTaken(err) {
-			return errors.New("Username sudah dipakai.")
+			return errors.New("username sudah dipakai")
 		}
 		return fmt.Errorf("buat admin: %w", err)
 	}

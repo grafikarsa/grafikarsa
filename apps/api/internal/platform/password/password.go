@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	memory      = 19456 // KiB
-	iterations  = 2
-	parallelism = 1
-	saltLength  = 16
-	keyLength   = 32
+	memory       = 19456 // KiB
+	iterations   = 2
+	parallelism  = 1
+	saltLength   = 16
+	keyLength    = 32
+	maxKeyLength = 1024
 
 	// alphabet excludes characters that are easy to confuse: I, l, O, and 0.
 	alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
@@ -60,7 +61,7 @@ func Verify(plain, encoded string) (bool, error) {
 		return false, err
 	}
 
-	got := argon2.IDKey([]byte(plain), salt, params.iterations, params.memory, params.parallelism, uint32(len(want)))
+	got := argon2.IDKey([]byte(plain), salt, params.iterations, params.memory, params.parallelism, uint32(len(want))) //nolint:gosec // want length is bounded by maxKeyLength
 
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
@@ -109,8 +110,8 @@ func decode(encoded string) (params, []byte, []byte, error) {
 		return params{}, nil, nil, ErrInvalidHash
 	}
 
-	version, err := parseUint(parts[2], "v=", 32)
-	if err != nil || uint32(version) != argon2.Version {
+	version, err := parseUint32(parts[2], "v=")
+	if err != nil || version != argon2.Version {
 		return params{}, nil, nil, ErrInvalidHash
 	}
 
@@ -125,7 +126,7 @@ func decode(encoded string) (params, []byte, []byte, error) {
 	}
 
 	key, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil || len(key) < 16 {
+	if err != nil || len(key) < 16 || len(key) > maxKeyLength {
 		return params{}, nil, nil, ErrInvalidHash
 	}
 
@@ -144,25 +145,25 @@ func decodeParams(encoded string) (params, error) {
 	for _, part := range parts {
 		switch {
 		case strings.HasPrefix(part, "m="):
-			value, err := parseUint(part, "m=", 32)
+			value, err := parseUint32(part, "m=")
 			if err != nil {
 				return params{}, ErrInvalidHash
 			}
-			p.memory = uint32(value)
+			p.memory = value
 			haveMemory = true
 		case strings.HasPrefix(part, "t="):
-			value, err := parseUint(part, "t=", 32)
+			value, err := parseUint32(part, "t=")
 			if err != nil {
 				return params{}, ErrInvalidHash
 			}
-			p.iterations = uint32(value)
+			p.iterations = value
 			haveIterations = true
 		case strings.HasPrefix(part, "p="):
-			value, err := parseUint(part, "p=", 8)
+			value, err := parseUint8(part, "p=")
 			if err != nil {
 				return params{}, ErrInvalidHash
 			}
-			p.parallelism = uint8(value)
+			p.parallelism = value
 			haveParallelism = true
 		default:
 			return params{}, ErrInvalidHash
@@ -185,4 +186,20 @@ func parseUint(s, prefix string, bits int) (uint64, error) {
 		return 0, ErrInvalidHash
 	}
 	return strconv.ParseUint(value, 10, bits)
+}
+
+func parseUint32(s, prefix string) (uint32, error) {
+	value, err := parseUint(s, prefix, 32)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(value), nil //nolint:gosec // bitSize 32 bounds the value to uint32
+}
+
+func parseUint8(s, prefix string) (uint8, error) {
+	value, err := parseUint(s, prefix, 8)
+	if err != nil {
+		return 0, err
+	}
+	return uint8(value), nil //nolint:gosec // bitSize 8 bounds the value to uint8
 }
