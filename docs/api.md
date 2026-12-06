@@ -33,6 +33,7 @@ Kode error yang dipakai lintas endpoint:
 | `STALE_VERSION` | 409 | `lockVersion` sudah usang (diubah di tab lain) |
 | `ALREADY_DECIDED` | 409 | Kasus review sudah diputuskan orang lain |
 | `RATE_LIMITED` | 429 | Terlalu banyak percobaan |
+| `NOT_IMPLEMENTED` | 501 | Endpoint sudah ada di kontrak tetapi belum dibuat |
 
 ## 2. Rencana endpoint fase 1
 

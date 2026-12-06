@@ -364,6 +364,7 @@ components:
             - STALE_VERSION
             - ALREADY_DECIDED
             - RATE_LIMITED
+            - NOT_IMPLEMENTED
             - INTERNAL
         detail:
           type: string
