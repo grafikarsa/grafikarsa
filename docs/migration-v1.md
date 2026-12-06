@@ -68,8 +68,12 @@ Slug lama per pengguna dipertahankan; URL `/{username}/{slug}` diarahkan ke `/@u
 
 ## 5. Block dan media
 
-- `text` (HTML v1) dikonversi ke JSON teks terstruktur lewat sanitizer: hanya tag dan atribut yang diizinkan yang dibawa,
-  sisanya dibuang dan dicatat di laporan.
+- `text`: hampir semua isi v1 berupa teks biasa (hanya 2 dari 3.830 block mengandung tanda `<`). Teks dipecah menjadi
+  paragraf per baris kosong dan baris baru menjadi `hardBreak`. Bila ada HTML, hanya tag yang diizinkan yang dibawa lewat
+  sanitizer; sisanya dibuang dan dicatat di laporan.
+- `youtube`: 180 block kosong (sisa bagian template series yang tidak diisi) tidak dibawa karena tidak berisi data; dicatat
+  di laporan. URL lengkap diubah menjadi ID video; URL yang bukan YouTube (mis. Instagram Reels) diubah menjadi block `button`.
+- `ppt`/`pdf`/`doc` dengan URL situs luar (bukan file unggahan) diubah menjadi block `button` agar tautannya tidak hilang.
 - `image`, `youtube`, `pdf`, `doc`, `ppt`, `figma`, `canva`, `button`, `table` dipindah ke skema block baru; URL embed dicek
   terhadap daftar layanan yang diizinkan, yang tidak lolos dilaporkan.
 - Semua URL media (`/storage/grafikarsa/...` dan host lama `storage.grafikarsa.com`) ditulis ulang ke lokasi baru.
