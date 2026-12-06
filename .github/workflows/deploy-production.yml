@@ -1,0 +1,101 @@
+name: deploy-production
+
+# Deploy manual rebuild Grafikarsa ke server produksi.
+#
+# Workflow ini sengaja TERKUNCI sampai go-live, dengan tiga lapis pengaman:
+#   1. Hanya bisa dijalankan manual lewat workflow_dispatch, tidak pernah dari push atau tag.
+#   2. Job hanya berjalan bila variabel repo DEPLOY_ENABLED bernilai "true".
+#   3. Job memakai GitHub Environment "production" yang wajib disetujui owner; seluruh
+#      secret PROD_* hanya disimpan di environment itu.
+#
+# Variabel DEPLOY_ENABLED dan secret PROD_SSH_* sengaja BELUM dibuat sampai go-live.
+# Jangan menjalankan workflow ini sebelum server produksi v1 siap digantikan.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag image yang dideploy (mis. sha-1a2b3c4 atau v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ke server produksi
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Validasi format tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^(sha-[0-9a-f]{7}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Tag tidak valid: $TAG. Gunakan sha-<7 karakter hex> atau vX.Y.Z." >&2
+            exit 1
+          fi
+
+      - name: Siapkan kunci SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SSH_KEY" ]; then
+            echo "Secret PROD_SSH_KEY kosong. Isi dulu di environment production." >&2
+            exit 1
+          fi
+          if [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "Secret PROD_SSH_KNOWN_HOSTS kosong. Isi dulu di environment production." >&2
+            exit 1
+          fi
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Deploy lewat SSH
+        env:
+          SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          SSH_PORT: ${{ secrets.PROD_SSH_PORT }}
+          SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SSH_HOST" ]; then
+            echo "Secret PROD_SSH_HOST kosong. Isi dulu di environment production." >&2
+            exit 1
+          fi
+          if [ -z "$SSH_USER" ]; then
+            echo "Secret PROD_SSH_USER kosong. Isi dulu di environment production." >&2
+            exit 1
+          fi
+          ssh -i "$HOME/.ssh/id_ed25519" \
+            -p "${SSH_PORT:-22}" \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "${SSH_USER}@${SSH_HOST}" \
+            "cd /opt/grafikarsa-next && GK_IMAGE_TAG='${TAG}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/grafikarsa-next
+
+          compose=(docker compose --env-file .env.prod -f prod.yml -p grafikarsa-next)
+          "${compose[@]}" pull
+          "${compose[@]}" run --rm migrate up
+          "${compose[@]}" up -d --wait
+
+          proxy_port="$(sed -n 's/^GK_PROXY_PORT=//p' .env.prod | tail -n 1 | tr -d '\r')"
+          proxy_port="${proxy_port:-8081}"
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors \
+            "http://127.0.0.1:${proxy_port}/api/v1/health"
+          REMOTE
