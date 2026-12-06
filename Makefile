@@ -10,6 +10,10 @@ help: ## Tampilkan daftar target yang tersedia
 dev-init: ## Buat .env dari .env.example dengan nilai acak
 	@./scripts/dev-init.sh
 
+.PHONY: api-run
+api-run: ## Jalankan API di :8091
+	cd apps/api && go run ./cmd/api
+
 dev-up: ## Nyalakan Postgres dan RustFS dev
 	@if [ ! -f .env ]; then \
 		echo "Jalankan 'make dev-init' dulu." >&2; \
