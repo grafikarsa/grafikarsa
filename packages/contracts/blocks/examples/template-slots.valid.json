@@ -1,0 +1,5 @@
+[
+  { "key": "ringkasan", "type": "text", "hint": "Judul dan ringkasan proyek", "required": true },
+  { "key": "sampul", "type": "image", "hint": "Gambar sampul, rasio 16:9", "required": true },
+  { "key": "video", "type": "youtube", "hint": "Video presentasi proyek", "required": false }
+]

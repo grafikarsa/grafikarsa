@@ -1,0 +1,1 @@
+{ "blocks": [ { "id": "b_xss0000002", "type": "text", "data": { "doc": { "type": "doc", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "klik", "marks": [ { "type": "link", "attrs": { "href": "javascript:alert(1)" } } ] } ] } ] } } } ] }
