@@ -141,6 +141,8 @@ Image disimpan di GitHub Container Registry atas nama organisasi `grafikarsa`, b
 | `ghcr.io/grafikarsa/grafikarsa-worker` | Worker Go + libvips |
 | `ghcr.io/grafikarsa/grafikarsa-web` | Web Next.js |
 
+Image `grafikarsa-worker` baru dibangun dan dipublikasikan di M2-02; sampai saat itu workflow image hanya membangun API dan web.
+
 - Didorong dari GitHub Actions memakai `GITHUB_TOKEN` (izin `packages: write`), tanpa token pribadi. Setiap image diberi label
   `org.opencontainers.image.source` agar tertaut ke repo `grafikarsa/grafikarsa`.
 - **Visibilitas publik.** Repo memang publik, organisasi memakai paket gratis (paket privat hanya dapat kuota kecil), dan server
