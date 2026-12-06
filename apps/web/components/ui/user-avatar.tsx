@@ -11,10 +11,17 @@ const AVATAR_COLORS = [
 ] as const
 
 const AVATAR_SIZES = {
-  sm: "size-6 text-[10px]",
-  md: "size-10 text-sm",
-  lg: "size-14 text-xl",
-  xl: "size-[134px] text-[40px]",
+  sm: "size-6",
+  md: "size-10",
+  lg: "size-14",
+  xl: "size-[134px]",
+} as const
+
+const INITIALS_TEXT = {
+  sm: "text-[10px]",
+  md: "text-sm",
+  lg: "text-xl",
+  xl: "text-[40px]",
 } as const
 
 type UserAvatarSize = keyof typeof AVATAR_SIZES
@@ -58,7 +65,7 @@ export function UserAvatar({
   return (
     <Avatar className={cn(AVATAR_SIZES[size])}>
       {src ? <AvatarImage src={src} alt={name} /> : null}
-      <AvatarFallback className={cn("font-semibold text-foreground", color)}>
+      <AvatarFallback className={cn("font-semibold text-foreground", INITIALS_TEXT[size], color)}>
         {initials(name)}
       </AvatarFallback>
     </Avatar>

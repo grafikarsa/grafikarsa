@@ -112,12 +112,12 @@ export function FormDemo() {
 
       <div className="grid gap-2">
         <Label htmlFor="contoh-kelas">Kelas</Label>
-        <Select defaultValue="x-rpl-1">
+        <Select defaultValue="x-rpl-a">
           <SelectTrigger id="contoh-kelas" aria-label="Kelas">
             <SelectValue placeholder="Pilih kelas" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="x-rpl-1">X RPL 1</SelectItem>
+            <SelectItem value="x-rpl-a">X RPL A</SelectItem>
             <SelectItem value="xi-tkj-2">XI TKJ 2</SelectItem>
             <SelectItem value="xii-dkv-1">XII DKV 1</SelectItem>
           </SelectContent>
@@ -145,7 +145,7 @@ export function FormDemo() {
           </div>
           <div className="flex items-center gap-2.5">
             <RadioGroupItem id="contoh-jenis-proyek" value="proyek" />
-            <Label htmlFor="contoh-jenis-proyek">Tugas proyek</Label>
+            <Label htmlFor="contoh-jenis-proyek">Untuk proyek</Label>
           </div>
         </RadioGroup>
       </div>
