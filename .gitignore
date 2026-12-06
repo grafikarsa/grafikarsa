@@ -1,27 +1,34 @@
-.commandcode/
+# --- Environment ---
 .env
+.env.*
+!.env.example
+
+# --- Dependencies ---
 node_modules/
+
+# --- Build output ---
 .next/
 out/
-bin/
-volumes/
-backup/
-*.local
-apps/web/.env*
-!apps/web/.env.example
 dist/
-coverage/
-.sqlc/
-tmp/
+build/
+apps/api/bin/
+*.tsbuildinfo
+next-env.d.ts
 
-# Artefak Playwright (E2E): trace, screenshot, laporan.
+# --- Test & coverage ---
+coverage/
+*.test
+*.out
 test-results/
 playwright-report/
-blob-report/
-.playwright/
 
-# Binary hasil go build di dalam paket cmd/tools (nama tool sama dengan direktorinya).
-apps/api/cmd/tools/migrate-old/migrate-old
+# --- Logs & temp ---
+*.log
+tmp/
+backup/
 
-# laporan schemathesis
-.schemathesis/
+# --- OS & editor ---
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
