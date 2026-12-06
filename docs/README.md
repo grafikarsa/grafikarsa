@@ -2,6 +2,8 @@
 
 Branch `next` berisi rebuild Grafikarsa dari nol. Produksi masih memakai v1 di branch `main`.
 
+Agent dan kontributor: baca [`AGENTS.md`](../AGENTS.md) dulu. Prosedur langkah demi langkah ada di skill [`.agents/skills/`](../.agents/skills/).
+
 | Dokumen | Isi |
 |---|---|
 | [prd.md](prd.md) | Tujuan, role dan wewenang, fitur fase 1, siklus karya, moderasi, aturan akses |
@@ -11,6 +13,7 @@ Branch `next` berisi rebuild Grafikarsa dari nol. Produksi masih memakai v1 di b
 | [database.md](database.md) · [schema.sql](schema.sql) | Konvensi, peta tabel, versi karya, antrian review, seed |
 | [api.md](api.md) | Konvensi API, kode error, rencana endpoint fase 1 (kontrak di `packages/contracts/openapi.yaml`) |
 | [roadmap.md](roadmap.md) | Milestone M0–M8 per PR kecil, ketergantungan, definisi selesai |
+| [decisions.md](decisions.md) | Catatan keputusan beserta alasannya |
 | [migration-v1.md](migration-v1.md) | Pemetaan data v1 tanpa kehilangan data, login lama, redirect |
 
 Hi-fi (tata letak dan alur): https://claude.ai/artifact/VVABP476ZyhfhXdm8xjcvx
