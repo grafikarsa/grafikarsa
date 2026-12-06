@@ -16,13 +16,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
-	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/grafikarsa/grafikarsa/apps/api/db/migrations"
 	"github.com/grafikarsa/grafikarsa/apps/api/db/seeds"
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/config"
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/db"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/platform/migrate"
 )
 
 const usage = `Pakai: migrate <perintah>
@@ -93,43 +92,16 @@ func run(ctx context.Context, args []string) error {
 }
 
 func up(ctx context.Context) error {
-	pool, provider, err := open(ctx)
+	cfg, err := config.Load()
 	if err != nil {
+		return fmt.Errorf("muat konfigurasi: %w", err)
+	}
+
+	if err := migrate.Up(ctx, cfg.DatabaseURL); err != nil {
 		return err
 	}
-	defer pool.Close()
-	defer func() { _ = provider.Close() }()
 
-	results, err := provider.Up(ctx)
-	if err != nil {
-		return fmt.Errorf("terapkan migrasi goose: %w", err)
-	}
-	if len(results) == 0 {
-		fmt.Println("Tidak ada migrasi goose yang perlu diterapkan.")
-	} else {
-		for _, result := range results {
-			fmt.Printf("  goose %s\n", result.Source.Path)
-		}
-		fmt.Printf("Migrasi goose selesai: %d diterapkan.\n", len(results))
-	}
-
-	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
-	if err != nil {
-		return fmt.Errorf("siapkan migrasi River: %w", err)
-	}
-	riverResult, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil)
-	if err != nil {
-		return fmt.Errorf("terapkan migrasi River: %w", err)
-	}
-	if len(riverResult.Versions) == 0 {
-		fmt.Println("Tidak ada migrasi River yang perlu diterapkan.")
-	} else {
-		for _, version := range riverResult.Versions {
-			fmt.Printf("  river %d %s\n", version.Version, version.Name)
-		}
-		fmt.Printf("Migrasi River selesai: %d diterapkan.\n", len(riverResult.Versions))
-	}
-
+	fmt.Println("Migrasi goose dan River selesai.")
 	return nil
 }
 
