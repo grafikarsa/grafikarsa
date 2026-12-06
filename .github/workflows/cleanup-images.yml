@@ -6,22 +6,27 @@ on:
   workflow_dispatch:
 
 permissions:
-  packages: write
+  contents: read
 
 jobs:
   cleanup:
     name: Hapus versi tanpa tag
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      packages: write
     strategy:
       matrix:
         package:
           - grafikarsa-api
           - grafikarsa-web
     steps:
-      - uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
+      # ghcr-cleanup-action memahami image index (SBOM/provenance dan manifest anak),
+      # jadi manifest milik image bertag tidak ikut terhapus.
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
         with:
-          package-name: ${{ matrix.package }}
-          package-type: container
-          delete-only-untagged-versions: true
-          min-versions-to-keep: 10
+          package: ${{ matrix.package }}
+          delete-untagged: true
+          delete-ghost-images: true
+          delete-partial-images: true
+          token: ${{ secrets.GITHUB_TOKEN }}
