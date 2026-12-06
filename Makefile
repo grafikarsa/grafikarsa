@@ -26,6 +26,10 @@ dev-reset: ## Hapus data dev lalu nyalakan ulang layanan dev
 	@$(COMPOSE_DEV) down -v
 	@$(MAKE) dev-up
 
+.PHONY: web-dev
+web-dev: ## Jalankan web di :3020
+	pnpm --filter web dev
+
 generate: ## Generate kode OpenAPI (Go dan web) serta sqlc
 	@echo "generate belum tersedia (dibuat di M0-04)." >&2; exit 1
 
