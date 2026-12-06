@@ -1,0 +1,16 @@
+# Dokumen Grafikarsa (rebuild)
+
+Branch `next` berisi rebuild Grafikarsa dari nol. Produksi masih memakai v1 di branch `main`.
+
+| Dokumen | Isi |
+|---|---|
+| [prd.md](prd.md) | Tujuan, role dan wewenang, fitur fase 1, siklus karya, moderasi, aturan akses |
+| [routes.md](routes.md) | URL tiap halaman, bentuk (halaman/modal), dan perbedaan tampilan per role |
+| [design-system.md](design-system.md) | Hitam-putih + warna makna, Inter, shadcn, komponen dasar, tata letak |
+| [architecture.md](architecture.md) | Tech stack, satu domain, keamanan, unggahan, alur kerja branch |
+| [migration-v1.md](migration-v1.md) | Pemetaan data v1 tanpa kehilangan data, login lama, redirect |
+
+Hi-fi (tata letak dan alur): https://claude.ai/artifact/VVABP476ZyhfhXdm8xjcvx
+
+Riwayat percobaan sebelumnya disimpan sebagai tag `archive/*` (misalnya `archive/v2`, `archive/revamp-rebuild`).
+Dokumen di sini yang berlaku; dokumen di tag arsip tidak dipakai lagi.
