@@ -9,6 +9,7 @@ Branch `next` berisi rebuild Grafikarsa dari nol. Produksi masih memakai v1 di b
 | [design-system.md](design-system.md) | Hitam-putih + warna makna, Inter, shadcn, komponen dasar, tata letak |
 | [architecture.md](architecture.md) | Tech stack, satu domain, keamanan, unggahan, alur kerja branch |
 | [database.md](database.md) · [schema.sql](schema.sql) | Konvensi, peta tabel, versi karya, antrian review, seed |
+| [api.md](api.md) | Konvensi API, kode error, rencana endpoint fase 1 (kontrak di `packages/contracts/openapi.yaml`) |
 | [migration-v1.md](migration-v1.md) | Pemetaan data v1 tanpa kehilangan data, login lama, redirect |
 
 Hi-fi (tata letak dan alur): https://claude.ai/artifact/VVABP476ZyhfhXdm8xjcvx

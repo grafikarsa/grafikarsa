@@ -1,0 +1,562 @@
+openapi: 3.0.3
+info:
+  title: Grafikarsa API
+  version: 0.1.0
+  description: |
+    Kontrak API rebuild Grafikarsa. Konvensi lengkap ada di docs/api.md.
+    Ditulis bertahap per milestone; versi ini berisi kesehatan, autentikasi (M1), dan jurusan publik.
+
+    Sesi memakai cookie `__Host-gk_session`. Semua request yang mengubah data wajib membawa header
+    `X-CSRF-Token` yang sama dengan cookie `__Host-gk_csrf` (cookie CSRF dibuat oleh `GET /auth/session`).
+servers:
+  - url: /api/v1
+tags:
+  - name: operasional
+    description: Kesehatan layanan
+  - name: autentikasi
+    description: Masuk, aktivasi, password, recovery code, dan sesi
+  - name: akademik
+    description: Data jurusan, kelas, dan tahun ajaran
+
+paths:
+  /health:
+    get:
+      tags: [operasional]
+      operationId: getHealth
+      summary: Status hidup API (tanpa detail)
+      security: []
+      responses:
+        '200':
+          description: API hidup
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+        '429':
+          $ref: '#/components/responses/Problem'
+
+  /auth/session:
+    get:
+      tags: [autentikasi]
+      operationId: getAuthSession
+      summary: Penonton saat ini
+      description: Mengembalikan `user = null` bila belum masuk. Selalu memasang cookie CSRF bila belum ada.
+      security: []
+      responses:
+        '200':
+          description: Info sesi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '429':
+          $ref: '#/components/responses/Problem'
+
+  /auth/login:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthLogin
+      summary: Masuk
+      description: |
+        `identifier` boleh username, NIS, NIP, atau email. Pesan gagal selalu sama, tidak membedakan
+        akun tidak ada dan password salah. Akun yang wajib aktivasi tetap bisa masuk; respons memberi tahu.
+      security: [{ csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Berhasil masuk; cookie sesi dipasang
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+
+  /auth/logout:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthLogout
+      summary: Keluar dari sesi ini
+      responses:
+        '204':
+          description: Sesi dicabut dan cookie dihapus
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /auth/activation:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthActivation
+      summary: Aktivasi akun
+      description: |
+        Untuk akun dengan `activationRequired = true`. Mengganti password, mengganti username bila diisi,
+        dan mengembalikan 8 recovery code yang hanya ditampilkan sekali.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivationRequest'
+      responses:
+        '200':
+          description: Aktivasi berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /auth/password:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthPassword
+      summary: Ganti password
+      description: |
+        `currentPassword` wajib, kecuali akun sedang dalam mode wajib ganti (setelah reset oleh admin).
+        Semua sesi lain dicabut.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Password diganti
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+
+  /auth/recovery:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthRecovery
+      summary: Atur ulang password dengan recovery code
+      description: Satu recovery code hanya bisa dipakai sekali. Semua sesi dicabut; pengguna lalu masuk dengan password baru.
+      security: [{ csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryResetRequest'
+      responses:
+        '200':
+          description: Password diganti
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [remainingRecoveryCodes]
+                properties:
+                  remainingRecoveryCodes:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '429':
+          $ref: '#/components/responses/Problem'
+
+  /auth/recovery-codes:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthRecoveryCodes
+      summary: Buat ulang recovery code
+      description: Kode lama tidak berlaku lagi. Wajib konfirmasi password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  $ref: '#/components/schemas/Password'
+      responses:
+        '200':
+          description: Kode baru
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /auth/sessions:
+    get:
+      tags: [autentikasi]
+      operationId: getAuthSessions
+      summary: Sesi aktif milik sendiri
+      responses:
+        '200':
+          description: Daftar sesi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SessionItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /auth/sessions/{sessionId}:
+    delete:
+      tags: [autentikasi]
+      operationId: deleteAuthSession
+      summary: Cabut satu sesi milik sendiri
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Sesi dicabut
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /auth/sessions/revoke-others:
+    post:
+      tags: [autentikasi]
+      operationId: postAuthSessionsRevokeOthers
+      summary: Cabut semua sesi lain
+      responses:
+        '200':
+          description: Jumlah sesi yang dicabut
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked]
+                properties:
+                  revoked:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+
+  /majors:
+    get:
+      tags: [akademik]
+      operationId: getMajors
+      summary: Daftar jurusan
+      security: []
+      responses:
+        '200':
+          description: Semua jurusan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Major'
+        '429':
+          $ref: '#/components/responses/Problem'
+
+security:
+  - sessionCookie: []
+    csrfHeader: []
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-gk_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+
+  responses:
+    Problem:
+      description: Error dalam format problem+json (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          description: Pesan untuk pengguna, bahasa Indonesia
+          example: Username atau password salah.
+        status:
+          type: integer
+        code:
+          type: string
+          enum:
+            - UNAUTHENTICATED
+            - INVALID_CREDENTIALS
+            - ACCOUNT_DISABLED
+            - ACTIVATION_REQUIRED
+            - PASSWORD_CHANGE_REQUIRED
+            - CSRF_FAILED
+            - NOT_FOUND
+            - VALIDATION_FAILED
+            - CONFLICT
+            - STALE_VERSION
+            - ALREADY_DECIDED
+            - RATE_LIMITED
+            - INTERNAL
+        detail:
+          type: string
+        requestId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+    Password:
+      type: string
+      format: password
+      minLength: 8
+      maxLength: 128
+
+    Username:
+      type: string
+      pattern: '^[a-z0-9_.]{3,30}$'
+
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Username, NIS, NIP, atau email
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+
+    ActivationRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword:
+          $ref: '#/components/schemas/Password'
+        username:
+          $ref: '#/components/schemas/Username'
+
+    ChangePasswordRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          maxLength: 128
+        newPassword:
+          $ref: '#/components/schemas/Password'
+
+    RecoveryResetRequest:
+      type: object
+      required: [identifier, recoveryCode, newPassword]
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 254
+        recoveryCode:
+          type: string
+          pattern: '^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$'
+        newPassword:
+          $ref: '#/components/schemas/Password'
+
+    RecoveryCodes:
+      type: object
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes:
+          type: array
+          minItems: 8
+          maxItems: 8
+          items:
+            type: string
+
+    AccountType:
+      type: string
+      enum: [siswa, guru, tendik]
+
+    Lifecycle:
+      type: string
+      enum: [aktif, alumni, nonaktif]
+
+    RoleGrant:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [moderator_konten, koordinator_jurusan, admin]
+        majorCode:
+          type: string
+          nullable: true
+          description: Cakupan jurusan; null = semua jurusan
+
+    Capability:
+      type: string
+      description: Menu tambahan yang boleh ditampilkan web. Otorisasi tetap dicek server di setiap endpoint.
+      enum: [kelola_proyek, template, moderasi, laporan, kelola_jurusan, admin]
+
+    SessionUser:
+      type: object
+      required:
+        - id
+        - username
+        - displayName
+        - accountType
+        - lifecycle
+        - activationRequired
+        - passwordChangeRequired
+        - roles
+        - capabilities
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        accountType:
+          $ref: '#/components/schemas/AccountType'
+        lifecycle:
+          $ref: '#/components/schemas/Lifecycle'
+        activationRequired:
+          type: boolean
+        passwordChangeRequired:
+          type: boolean
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleGrant'
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Capability'
+
+    SessionInfo:
+      type: object
+      required: [user]
+      properties:
+        user:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SessionUser'
+
+    SessionItem:
+      type: object
+      required: [id, createdAt, lastSeenAt, isCurrent]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        userAgent:
+          type: string
+          nullable: true
+        ipApprox:
+          type: string
+          nullable: true
+          description: IP yang disamarkan (mis. 103.134.78.x)
+        isCurrent:
+          type: boolean
+
+    Major:
+      type: object
+      required: [id, code, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: '^[a-z]{2,10}$'
+        name:
+          type: string
