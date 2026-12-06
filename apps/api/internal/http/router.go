@@ -8,6 +8,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/apperr"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/api"
+	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/apigen"
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/middleware"
 	"github.com/grafikarsa/grafikarsa/apps/api/internal/http/problem"
 )
@@ -26,15 +28,21 @@ func NewRouter(logger *slog.Logger) stdhttp.Handler {
 		problem.Write(w, r, logger, apperr.NotFound())
 	})
 
-	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/health", health)
+	strict := apigen.NewStrictHandlerWithOptions(api.NewServer(logger), nil, apigen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w stdhttp.ResponseWriter, r *stdhttp.Request, _ error) {
+			problem.Write(w, r, logger, apperr.Validation(apperr.FieldError{Field: "body", Message: "Format data tidak valid."}))
+		},
+		ResponseErrorHandlerFunc: func(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
+			problem.Write(w, r, logger, err)
+		},
+	})
+	apigen.HandlerWithOptions(strict, apigen.ChiServerOptions{
+		BaseURL:    "/api/v1",
+		BaseRouter: r,
+		ErrorHandlerFunc: func(w stdhttp.ResponseWriter, r *stdhttp.Request, _ error) {
+			problem.Write(w, r, logger, apperr.Validation(apperr.FieldError{Field: "params", Message: "Parameter tidak valid."}))
+		},
 	})
 
 	return r
-}
-
-func health(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(stdhttp.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }

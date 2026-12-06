@@ -6,11 +6,12 @@ import (
 	"log/slog"
 	stdhttp "net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestHealth(t *testing.T) {
-	rec := serve(t, stdhttp.MethodGet, "/api/v1/health", nil)
+	rec := serve(t, stdhttp.MethodGet, "/api/v1/health", nil, "")
 
 	if rec.Code != stdhttp.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -29,38 +30,45 @@ func TestHealth(t *testing.T) {
 	assertRequestID(t, rec)
 }
 
-func TestNotFound(t *testing.T) {
-	rec := serve(t, stdhttp.MethodGet, "/api/v1/tidak-ada", nil)
+func TestMajorsNotImplemented(t *testing.T) {
+	rec := serve(t, stdhttp.MethodGet, "/api/v1/majors", nil, "")
 
-	if rec.Code != stdhttp.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
-	assertProblem(t, rec, "NOT_FOUND")
+	assertProblem(t, rec, stdhttp.StatusNotImplemented, "NOT_IMPLEMENTED")
+}
+
+func TestLoginInvalidBody(t *testing.T) {
+	rec := serve(t, stdhttp.MethodPost, "/api/v1/auth/login",
+		stdhttp.Header{"Content-Type": {"application/json"}}, "bukan json")
+
+	assertProblem(t, rec, stdhttp.StatusUnprocessableEntity, "VALIDATION_FAILED")
+}
+
+func TestNotFound(t *testing.T) {
+	rec := serve(t, stdhttp.MethodGet, "/api/v1/tidak-ada", nil, "")
+
+	assertProblem(t, rec, stdhttp.StatusNotFound, "NOT_FOUND")
 }
 
 func TestMethodNotAllowed(t *testing.T) {
-	rec := serve(t, stdhttp.MethodPost, "/api/v1/health", nil)
+	rec := serve(t, stdhttp.MethodPost, "/api/v1/health", nil, "")
 
-	if rec.Code != stdhttp.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
-	assertProblem(t, rec, "NOT_FOUND")
+	assertProblem(t, rec, stdhttp.StatusNotFound, "NOT_FOUND")
 }
 
 func TestRouterReusesClientRequestID(t *testing.T) {
 	const id = "client-request-456"
-	rec := serve(t, stdhttp.MethodGet, "/api/v1/health", stdhttp.Header{"X-Request-Id": {id}})
+	rec := serve(t, stdhttp.MethodGet, "/api/v1/health", stdhttp.Header{"X-Request-Id": {id}}, "")
 
 	if got := rec.Header().Get("X-Request-Id"); got != id {
 		t.Errorf("X-Request-Id = %q, want %q", got, id)
 	}
 }
 
-func serve(t *testing.T, method, target string, header stdhttp.Header) *httptest.ResponseRecorder {
+func serve(t *testing.T, method, target string, header stdhttp.Header, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	handler := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	req := httptest.NewRequest(method, target, nil)
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	for key, values := range header {
 		for _, value := range values {
 			req.Header.Add(key, value)
@@ -72,9 +80,12 @@ func serve(t *testing.T, method, target string, header stdhttp.Header) *httptest
 	return rec
 }
 
-func assertProblem(t *testing.T, rec *httptest.ResponseRecorder, wantCode string) {
+func assertProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int, wantCode string) {
 	t.Helper()
 
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d", rec.Code, wantStatus)
+	}
 	if got := rec.Header().Get("Content-Type"); got != "application/problem+json" {
 		t.Errorf("Content-Type = %q, want application/problem+json", got)
 	}

@@ -36,6 +36,12 @@ apps/api/
   internal/platform/logger/   logger slog
 ```
 
+## Kontrak API
+
+Kontrak sumber ada di `packages/contracts/openapi.yaml`. Ubah kontrak itu lebih dulu, lalu jalankan
+`make generate` dari root repositori untuk membuat klien dan kode server di `internal/http/apigen/`.
+Handler ditulis di `internal/http/api/`. Jangan mengedit `apigen.gen.go`; file itu hasil generate.
+
 ## Status milestone
 
 - **M0-03** (selesai): kerangka API, config, logger, router, problem+json, request id, recover, dan `/health`.
