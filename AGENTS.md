@@ -1,39 +1,102 @@
-# AGENTS.md — aturan kerja di branch `next`
+# AGENTS.md
 
-Berlaku untuk semua agent dan kontributor. Spesifikasi ada di `docs/` (mulai dari `docs/README.md`).
-Bila instruksi tugas bertentangan dengan dokumen ini, ikuti instruksi tugas lalu sebutkan perbedaannya di laporan.
+Aturan wajib untuk semua AI agent (Claude Code, OpenCode, Codex, dll.) dan manusia yang bekerja di repo ini.
+Baca sampai habis sebelum mengubah apa pun. Detail prosedur ada di skill (`.agents/skills/`), bukan di sini.
 
-## Alur
+## 1. Kondisi repo
 
-- Branch integrasi rebuild: `next`. Buat branch `feat/…`, `fix/…`, `docs/…`, `chore/…` dari `next`, buka PR ke `next`.
-- `main` adalah v1 yang berjalan di produksi. Jangan push atau buka PR rebuild ke `main`.
-- Micro commit, satu langkah logis per commit: `type(scope): deskripsi bahasa Indonesia`.
-- Kerjakan hanya yang diminta. Jangan menambah fitur atau dependensi yang tidak disebut.
-- Jangan pernah commit `.env`, secret, `node_modules`, `.next`, atau binary.
+| Branch | Isi | Boleh disentuh? |
+|---|---|---|
+| `next` | **Rebuild Grafikarsa** (semua pekerjaan baru) | Ya, lewat PR |
+| `main` | v1 yang **sedang berjalan di produksi** (grafikarsa.com) | **Tidak.** Jangan push, jangan buka PR, jangan rebase |
+| tag `archive/*` | Percobaan lama (v2, revamp) | Hanya dibaca bila diminta |
 
-## Bahasa
+- Server produksi hanya menjalankan v1. **Jangan pernah** menyambung ke server, menjalankan deploy, mengisi secret deploy,
+  atau mengubah variabel `DEPLOY_ENABLED`, kecuali pemilik proyek memintanya secara eksplisit di tugas.
+- Kode yang ada di `apps/` dan `packages/` adalah milik rebuild. Tidak ada kode v1 di branch `next`.
 
-Kode, nama identifier, dan komentar kode dalam bahasa Inggris. Teks yang dilihat pengguna (UI, pesan error API) dalam bahasa Indonesia.
+## 2. Peta dokumen
 
-## API
+Dokumen di `docs/` adalah sumber kebenaran. Bila kode dan dokumen berbeda, **dokumen yang benar** sampai ada keputusan baru.
 
-1. Kontrak dulu di `packages/contracts/openapi.yaml`, lalu generate kode server dan klien.
-2. SQL hanya lewat sqlc; filter cakupan jurusan di SQL.
-3. Logika di `internal/domain/…`, handler tipis.
-4. Banyak perubahan data dalam satu aksi = satu transaksi; job dimasukkan di transaksi yang sama.
-5. Tidak berwenang melihat = 404.
-6. Setiap aturan akses punya test yang memanggil API langsung tanpa izin.
+| Mau mengerjakan… | Baca dulu |
+|---|---|
+| Apa pun | `docs/README.md`, lalu bagian terkait di `docs/prd.md` |
+| Item roadmap | Barisnya di `docs/roadmap.md` (ID, ketergantungan) dan definisi selesai di §1 |
+| Endpoint API | `docs/api.md`, `packages/contracts/openapi.yaml`, skill `api-endpoint`, skill `access-control` |
+| Tabel/kolom | `docs/database.md`, `docs/schema.sql`, skill `db-migration` |
+| Halaman atau komponen web | `docs/routes.md`, `docs/design-system.md`, skill `web-ui` |
+| Isi karya / block | `packages/contracts/blocks/README.md` |
+| Siapa boleh apa | `docs/prd.md` §4, §7, §8 dan skill `access-control` |
+| Data v1 | `docs/migration-v1.md`, skill `v1-migration` |
+| Infrastruktur, CI/CD | `docs/architecture.md` §2, §11 |
+| Alasan sebuah keputusan | `docs/decisions.md` (jangan memperdebatkan ulang keputusan yang tercatat) |
 
-## Web
+## 3. Alur kerja
 
-- Data dari API hanya lewat klien hasil generate.
-- Komponen dari shadcn/ui (boleh dimodifikasi), memakai token di `docs/design-system.md`. Font Inter, ikon lucide, tanpa emoji.
-- Hitam-putih; warna hanya untuk makna.
-- Aksi singkat dan daftar kecil = modal (bottom sheet di HP). Halaman penuh hanya untuk tempat pengguna lama bekerja.
-- Konten pengguna tidak pernah dirender sebagai HTML mentah.
+Ikuti skill `pr-workflow`. Ringkasnya:
 
-## Keamanan (tidak bisa ditawar)
+1. Satu tugas = satu item roadmap (atau bagian kecilnya). Kerjakan **hanya** itu.
+2. Branch dari `next`: `feat/m1-03-login`, `fix/…`, `docs/…`, `chore/…`. PR selalu ke `next`. PR bertumpuk boleh.
+3. **Micro commit**: satu langkah logis per commit, format `type(scope): deskripsi bahasa Indonesia`
+   (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`, `build`).
+4. Sebelum membuka PR: semua pemeriksaan lokal hijau (`make check` setelah M0) dan checklist di template PR terisi.
+5. Jangan merge PR sendiri kecuali tugasmu memang menyuruh.
+6. Akhiri pekerjaan dengan laporan (format di §7).
 
-- Password Argon2id; token sesi hanya disimpan hash-nya; cookie `HttpOnly`, `Secure`, `SameSite=Lax`; CSRF untuk request yang mengubah data.
-- Unggahan divalidasi isinya dan diproses ulang; file pengguna tidak disajikan sebagai HTML.
-- NIS/NIP, password, dan token tidak dikirim ke klien kecuali kepada pemiliknya dan memang perlu. Jangan dicatat di log.
+## 4. Aturan teknis inti
+
+- **Kontrak dulu.** Endpoint baru atau berubah: ubah `openapi.yaml` → generate → baru tulis kode.
+- **Jangan edit file hasil generate** (kode OpenAPI, sqlc, klien web). Ubah sumbernya lalu generate ulang.
+- **SQL hanya lewat sqlc**, tidak ada ORM, tidak ada SQL dirangkai dari input. Filter cakupan jurusan ada di SQL.
+- **Banyak perubahan dalam satu aksi = satu transaksi**; job River dimasukkan di transaksi yang sama.
+- **Tidak berwenang melihat = 404.** Setiap aturan akses punya test yang memanggil API langsung tanpa izin.
+- **Konten pengguna tidak pernah dirender sebagai HTML mentah.** Teks karya disimpan sebagai JSON terstruktur.
+- **Web**: data API hanya lewat klien hasil generate; komponen shadcn/ui dengan token `docs/design-system.md`; Inter; ikon lucide;
+  hitam-putih, warna hanya untuk makna; aksi singkat = modal (bottom sheet di HP).
+- **Bahasa**: kode, identifier, komentar kode dalam bahasa Inggris. Teks UI dan pesan error API dalam bahasa Indonesia.
+- Waktu `timestamptz`/UTC, ID UUID v7 dari database, setiap fungsi I/O Go menerima `context.Context` pertama.
+
+## 5. Keamanan (tidak bisa ditawar)
+
+- Password Argon2id (hash bcrypt v1 hanya diverifikasi lalu di-hash ulang). Token sesi dan recovery code disimpan sebagai hash/HMAC.
+- Cookie `__Host-` dengan `HttpOnly`, `Secure`, `SameSite=Lax`; CSRF wajib untuk request yang mengubah data.
+- Unggahan dicek isinya, diproses ulang, dan tidak pernah disajikan sebagai HTML.
+- NIS/NIP, password, token, cookie, isi `.env` tidak boleh dikirim ke klien yang tidak berhak dan tidak boleh masuk log.
+- Jangan commit `.env`, secret, kunci, `node_modules`, `.next`, binary, dump database, atau data pribadi asli siswa.
+  Data contoh di test dan seed selalu fiktif.
+
+## 6. Hal yang dilarang tanpa izin eksplisit di tugas
+
+- Menambah dependensi baru, mengganti versi mayor, atau menambah layanan di Docker Compose.
+- Mengubah `docs/prd.md`, `docs/decisions.md`, atau keputusan produk lain. Usulkan di laporan.
+- Refactor besar di luar cakupan tugas, atau "sekalian merapikan" file lain.
+- Menonaktifkan, melewati, atau melemahkan test, lint, atau pemeriksaan CI.
+- Apa pun yang menyentuh `main`, server produksi, secret, atau deploy.
+
+Bila tugas bertentangan dengan dokumen ini, berhenti dan laporkan; jangan menebak.
+
+## 7. Format laporan akhir
+
+```
+Ringkasan: <1–3 kalimat>
+PR: <URL> (base: next, head: <branch>) — commit: <jumlah>
+Roadmap: <ID> — selesai / sebagian (<yang belum>)
+Pemeriksaan: <perintah yang dijalankan dan hasilnya>
+Menyimpang dari dokumen: <tidak ada / jelaskan>
+Pertanyaan atau usulan: <bila ada>
+```
+
+## 8. Perintah
+
+Ditetapkan di M0 dan wajib tersedia sebagai target `make`:
+
+| Perintah | Fungsi |
+|---|---|
+| `make dev-up` / `make dev-down` | Menyalakan/mematikan Postgres dan RustFS dev |
+| `make generate` | Generate kode OpenAPI (Go + klien web) dan sqlc |
+| `make migrate-new name=<nama>` | Membuat file migrasi goose baru |
+| `make migrate-up` / `make migrate-down` | Menjalankan/membatalkan migrasi di DB dev |
+| `make lint` | golangci-lint + ESLint + lint OpenAPI |
+| `make test` | Test Go (termasuk integrasi) + test web |
+| `make check` | `generate` tanpa perubahan + `lint` + typecheck + `test` (yang dijalankan CI) |
