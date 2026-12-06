@@ -83,6 +83,7 @@ func run(ctx context.Context, args []string) error {
 		return status(ctx)
 	case "seed":
 		if len(args) != 1 {
+			//nolint:staticcheck // usage text is a multi-line help block, not an error message
 			return errors.New(usage)
 		}
 		return seed(ctx)
@@ -189,7 +190,7 @@ func seed(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	defer provider.Close()
+	defer func() { _ = provider.Close() }()
 
 	names, err := fs.Glob(seeds.FS, "*.sql")
 	if err != nil {
