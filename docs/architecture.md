@@ -102,5 +102,53 @@ docs/                dokumen ini
 
 - Branch integrasi: **`next`**. Pekerjaan lewat branch `feat/…`/`fix/…` dan PR kecil ke `next`, micro commit.
 - `main` tetap v1 sampai go-live. Saat go-live: tag `v1-final` di `main`, lalu `next` di-merge ke `main` lewat PR.
-- CI di setiap PR: lint, typecheck, test (PostgreSQL sungguhan), cek kode generate tidak basi, build image.
-- Deploy hanya lewat tag atau dijalankan manual, tidak otomatis dari push.
+- CI/CD dan registry: lihat §11.
+## 11. CI/CD dan registry
+
+### 11.1 Registry: GHCR milik organisasi
+
+Image disimpan di GitHub Container Registry atas nama organisasi `grafikarsa`, bukan akun pribadi:
+
+| Image | Isi |
+|---|---|
+| `ghcr.io/grafikarsa/grafikarsa-api` | API Go |
+| `ghcr.io/grafikarsa/grafikarsa-worker` | Worker Go + libvips |
+| `ghcr.io/grafikarsa/grafikarsa-web` | Web Next.js |
+
+- Didorong dari GitHub Actions memakai `GITHUB_TOKEN` (izin `packages: write`), tanpa token pribadi. Setiap image diberi label
+  `org.opencontainers.image.source` agar tertaut ke repo `grafikarsa/grafikarsa`.
+- **Visibilitas publik.** Repo memang publik, organisasi memakai paket gratis (paket privat hanya dapat kuota kecil), dan server
+  bisa menarik image tanpa login. Konsekuensinya: image tidak boleh berisi secret apa pun. Semua konfigurasi rahasia masuk lewat
+  environment saat container berjalan.
+- Setelah push pertama, visibilitas tiap paket diubah sekali ke **Public** oleh owner organisasi di halaman paket.
+- Tag image: `sha-<7 karakter>` untuk setiap build, `next` untuk build terbaru dari branch `next`, dan `vX.Y.Z` untuk rilis.
+  Tag `latest` tidak dipakai untuk deploy; server selalu menarik tag versi yang pasti.
+- Versi image tanpa tag dibersihkan otomatis secara berkala (menyisakan beberapa versi terakhir).
+
+### 11.2 Workflow
+
+| Workflow | Pemicu | Isi |
+|---|---|---|
+| `ci.yml` | PR ke `next`, push ke `next` | Lint (golangci-lint, ESLint), typecheck, test Go dengan PostgreSQL sungguhan, test web, cek kode generate (OpenAPI, sqlc, klien web) tidak basi, build ketiga image tanpa push |
+| `images.yml` | Push ke `next`, tag `v*` | Build dan push ketiga image ke GHCR, SBOM + attestation provenance, scan kerentanan (gagal bila ada temuan kritis) |
+| `deploy-production.yml` | **Hanya manual** (`workflow_dispatch`) dengan input tag versi | Deploy ke server. **Dikunci sampai go-live** (lihat 11.3) |
+| `cleanup-images.yml` | Terjadwal mingguan | Hapus versi image tanpa tag |
+
+Aturan umum workflow:
+
+- Action pihak ketiga dikunci ke commit SHA, bukan tag.
+- `permissions` minimal per job (default `contents: read`).
+- Dependabot memperbarui dependensi Go, npm, Docker, dan GitHub Actions dengan `target-branch: next`.
+- `main` (v1) tidak ikut menjalankan workflow ini sampai go-live.
+
+### 11.3 Pengaman deploy
+
+Deploy dari rebuild **tidak boleh menyentuh server produksi sebelum go-live**. Tiga lapis pengaman:
+
+1. `deploy-production.yml` hanya bisa dijalankan manual, tidak pernah dari push atau tag.
+2. Job deploy hanya jalan bila variabel repo `DEPLOY_ENABLED` bernilai `true`. Variabel ini tidak dibuat sampai go-live.
+3. Job memakai GitHub Environment `production` yang wajib disetujui owner, dan secret SSH-nya hanya disimpan di environment itu.
+   Secret ini baru diisi saat go-live.
+
+Workflow `deploy.yml` milik v1 di `main` sudah dinonaktifkan dan tidak dipakai lagi. Nama file deploy rebuild sengaja dibedakan
+(`deploy-production.yml`) supaya tidak tercampur dengan status workflow lama.
