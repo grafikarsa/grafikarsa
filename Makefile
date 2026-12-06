@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := help
 
+COMPOSE_DEV := docker compose --env-file .env -f infra/compose/dev.yml -p grafikarsa-dev
+
 .PHONY: help dev-init dev-up dev-down dev-reset generate migrate-new migrate-up migrate-down lint test check
 
 help: ## Tampilkan daftar target yang tersedia
@@ -9,13 +11,20 @@ dev-init: ## Buat .env dari .env.example dengan nilai acak
 	@./scripts/dev-init.sh
 
 dev-up: ## Nyalakan Postgres dan RustFS dev
-	@echo "dev-up belum tersedia (dibuat di M0-02)." >&2; exit 1
+	@if [ ! -f .env ]; then \
+		echo "Jalankan 'make dev-init' dulu." >&2; \
+		exit 1; \
+	fi
+	@$(COMPOSE_DEV) up -d --wait
+	@./scripts/dev-buckets.sh
 
 dev-down: ## Matikan Postgres dan RustFS dev
-	@echo "dev-down belum tersedia (dibuat di M0-02)." >&2; exit 1
+	@$(COMPOSE_DEV) down
 
 dev-reset: ## Hapus data dev lalu nyalakan ulang layanan dev
-	@echo "dev-reset belum tersedia (dibuat di M0-02)." >&2; exit 1
+	@echo "Peringatan: semua data Postgres dan RustFS dev akan dihapus."
+	@$(COMPOSE_DEV) down -v
+	@$(MAKE) dev-up
 
 generate: ## Generate kode OpenAPI (Go dan web) serta sqlc
 	@echo "generate belum tersedia (dibuat di M0-04)." >&2; exit 1
