@@ -129,4 +129,5 @@ works (1) ──< work_versions (banyak)
 | `promotion.rollback_days` | `14` |
 | `work.restore_days` | `30` |
 
-Seed lain: 8 jurusan, alasan penolakan baku (`rejection_reasons`), dan akun admin pertama (dibuat lewat CLI, bukan seed berisi password).
+Seed lain ada di `apps/api/db/seeds/`: 8 jurusan, alasan penolakan baku (`rejection_reasons`), dan metrik rubrik.
+Akun admin pertama dibuat lewat `make admin-create` (bukan seed berisi password) dan wajib ganti password saat masuk pertama.

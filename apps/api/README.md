@@ -44,6 +44,26 @@ make sqlc        # generate kode sqlc dari db/queries
 - Setiap migrasi punya `-- +goose Up` dan `-- +goose Down` yang benar-benar membatalkan `Up`.
 - `docs/schema.sql` harus tetap sama dengan skema hasil migrasi (lihat `docs/database.md` §1).
 
+## Data awal
+
+Setelah migrasi, isi data awal (8 jurusan, pengaturan bawaan, alasan penolakan, dan metrik rubrik) dengan:
+
+```sh
+make seed
+```
+
+Perintah itu idempoten dan aman dijalankan berulang; nilai pengaturan yang sudah diubah admin tidak ditimpa.
+File seed ada di `apps/api/db/seeds/`.
+
+Akun admin pertama dibuat terpisah karena password sementaranya hanya ditampilkan sekali:
+
+```sh
+make admin-create NAME="Nama Admin" USERNAME=admin.sekolah
+```
+
+Jenis akun bawaan `tendik`; pakai `--account-type guru` lewat `go run ./cmd/admin create` bila perlu.
+Password sementara wajib diganti saat masuk pertama.
+
 ## Struktur
 
 ```
