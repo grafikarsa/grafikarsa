@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/text.schema.json",
+  "title": "Block teks",
+  "description": "Subset dokumen TipTap. Tidak ada HTML; renderer hanya mengenal node dan mark di bawah.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["doc"],
+  "properties": {
+    "doc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "doc" },
+        "content": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    }
+  },
+  "$defs": {
+    "blockNode": {
+      "oneOf": [
+        { "$ref": "#/$defs/paragraph" },
+        { "$ref": "#/$defs/heading" },
+        { "$ref": "#/$defs/bulletList" },
+        { "$ref": "#/$defs/orderedList" },
+        { "$ref": "#/$defs/blockquote" },
+        { "$ref": "#/$defs/codeBlock" }
+      ]
+    },
+    "inlineContent": { "type": "array", "maxItems": 500, "items": { "oneOf": [{ "$ref": "#/$defs/text" }, { "$ref": "#/$defs/hardBreak" }] } },
+    "paragraph": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": { "type": { "const": "paragraph" }, "content": { "$ref": "#/$defs/inlineContent" } }
+    },
+    "heading": {
+      "type": "object", "additionalProperties": false, "required": ["type", "attrs"],
+      "properties": {
+        "type": { "const": "heading" },
+        "attrs": { "type": "object", "additionalProperties": false, "required": ["level"], "properties": { "level": { "enum": [2, 3] } } },
+        "content": { "$ref": "#/$defs/inlineContent" }
+      }
+    },
+    "listItem": {
+      "type": "object", "additionalProperties": false, "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "listItem" },
+        "content": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "oneOf": [{ "$ref": "#/$defs/paragraph" }, { "$ref": "#/$defs/bulletList" }, { "$ref": "#/$defs/orderedList" }] } }
+      }
+    },
+    "bulletList": {
+      "type": "object", "additionalProperties": false, "required": ["type", "content"],
+      "properties": { "type": { "const": "bulletList" }, "content": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/listItem" } } }
+    },
+    "orderedList": {
+      "type": "object", "additionalProperties": false, "required": ["type", "content"],
+      "properties": {
+        "type": { "const": "orderedList" },
+        "attrs": { "type": "object", "additionalProperties": false, "properties": { "start": { "type": "integer", "minimum": 1 } } },
+        "content": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/listItem" } }
+      }
+    },
+    "blockquote": {
+      "type": "object", "additionalProperties": false, "required": ["type", "content"],
+      "properties": { "type": { "const": "blockquote" }, "content": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/paragraph" } } }
+    },
+    "codeBlock": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {
+        "type": { "const": "codeBlock" },
+        "attrs": { "type": "object", "additionalProperties": false, "properties": { "language": { "type": ["string", "null"], "pattern": "^[a-z0-9+#-]{1,20}$" } } },
+        "content": { "type": "array", "maxItems": 1, "items": { "$ref": "#/$defs/plainText" } }
+      }
+    },
+    "hardBreak": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": { "type": { "const": "hardBreak" } }
+    },
+    "plainText": {
+      "type": "object", "additionalProperties": false, "required": ["type", "text"],
+      "properties": { "type": { "const": "text" }, "text": { "type": "string", "minLength": 1, "maxLength": 20000 } }
+    },
+    "text": {
+      "type": "object", "additionalProperties": false, "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "marks": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/mark" } }
+      }
+    },
+    "mark": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["type"], "properties": { "type": { "enum": ["bold", "italic", "code"] } } },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "attrs"],
+          "properties": {
+            "type": { "const": "link" },
+            "attrs": {
+              "type": "object", "additionalProperties": false, "required": ["href"],
+              "properties": { "href": { "type": "string", "maxLength": 1000, "pattern": "^(https?://|mailto:)[^\\s]+$" } }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
