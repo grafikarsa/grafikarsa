@@ -35,7 +35,8 @@ web-dev: ## Jalankan web di :3020
 	pnpm --filter web dev
 
 generate: ## Generate kode OpenAPI (Go dan web) serta sqlc
-	@echo "generate belum tersedia (dibuat di M0-04)." >&2; exit 1
+	cd apps/api && go generate ./internal/http/apigen/
+	@if [ -f apps/web/package.json ]; then pnpm --filter web api:generate; fi
 
 migrate-new: ## Buat file migrasi goose baru (name=<nama>)
 	@echo "migrate-new belum tersedia (dibuat di M0-05)." >&2; exit 1
