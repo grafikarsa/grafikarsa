@@ -69,7 +69,7 @@ Istilah "series" dan "tugas" dari v1 tidak dipakai lagi. Series v1 dipindah menj
 | Status | Keterangan |
 |---|---|
 | Aktif | Normal. |
-| Alumni | Siswa yang sudah lulus. Status, bukan jenis akun. Diset otomatis saat kenaikan kelas. |
+| Alumni | Siswa yang sudah lulus. Status, bukan jenis akun. Diset otomatis saat kenaikan kelas. Karya alumni tetap tayang tanpa batas waktu. |
 | Perlu aktivasi | Belum pernah masuk, atau password masih default. Wajib ganti password dan simpan recovery code. |
 | Nonaktif | Tidak bisa masuk. Kontennya tetap ada tetapi bisa disembunyikan admin. |
 
@@ -115,7 +115,7 @@ Semua pemberian dan pencabutan wewenang tercatat di log audit.
 Banner, foto profil, nama, bio, link sosial (Instagram, TikTok, GitHub, LinkedIn, YouTube, website, Behance,
 Twitter, Dribbble, dan platform v1 lain), email kontak, nomor HP, alamat, pengaturan tampilkan/sembunyikan
 per kontak, riwayat kelas, jumlah pengikut/mengikuti, tab Karya dan Tentang.
-Username bisa diganti; URL lama diarahkan ke yang baru.
+Username bisa diganti **maksimal 2 kali dalam 30 hari**; URL lama diarahkan ke yang baru.
 
 ### 5.3 Karya dan editor
 
@@ -163,7 +163,7 @@ Pengguna (dan tamu) bisa mengirim masukan berlampiran. Admin mengelola status ma
 
 - Jurusan, tahun ajaran, kelas, riwayat kelas.
 - Impor siswa/guru dari CSV/Excel dengan pratinjau dan laporan kesalahan.
-- Kenaikan kelas dengan pratinjau, eksekusi terjadwal, dan bisa dibatalkan dalam jangka waktu tertentu.
+- Kenaikan kelas dengan pratinjau, eksekusi terjadwal, dan bisa dibatalkan **dalam 14 hari** setelah dijalankan.
 - Kelola pengguna (modal), wewenang, konten, tag, masukan, log audit.
 - Pengaturan: batas warna antrian (default kuning 3 hari, merah 7 hari), batas unggahan, SMTP.
 - Koordinator melihat bagian admin yang relevan, dibatasi ke jurusannya.
@@ -216,7 +216,9 @@ Cadangan melihat karya proyek di antriannya setelah karya itu melewati batas mer
 - Urutan **FIFO** berdasarkan waktu masuk antrian (kirim ulang setelah revisi = waktu masuk baru).
 - Badge umur: abu-abu, **kuning** ≥ batas kuning, **merah** ≥ batas merah. Batas diatur admin.
 - Banner jumlah karya lewat batas di antrian dan di beranda reviewer.
-- Saat reviewer membuka karya, karya ditandai "sedang dibuka" agar tidak dikerjakan dua orang sekaligus. Tanda ini kedaluwarsa otomatis.
+- Saat reviewer membuka karya, reviewer lain melihat tanda "Sedang dibuka {nama}" agar karya tidak dikerjakan dua orang sekaligus.
+  Tanda ini hanya informasi (bukan kunci) dan hilang otomatis **30 menit** setelah dibuka tanpa keputusan.
+- Bila dua reviewer memutuskan hampir bersamaan, hanya keputusan pertama yang berlaku; yang kedua mendapat pesan bahwa karya sudah diputuskan.
 - Filter: semua, karya baru, revisi; admin juga per jurusan.
 
 ### 7.3 Ruang review
@@ -224,6 +226,7 @@ Cadangan melihat karya proyek di antriannya setelah karya itu melewati batas mer
 - Pratinjau karya persis seperti tampilan publik; untuk revisi ada mode **Perubahan** (perbandingan dengan versi tayang).
 - Catatan per block dan catatan umum.
 - Keputusan: **Setujui**, **Minta revisi**, **Tolak** (alasan baku + catatan; ada peringatan bahwa tolak bersifat final).
+- **Tidak ada banding.** Penolakan final; perbaikan yang masih mungkin harus lewat Minta revisi.
 - Setelah memutuskan, reviewer langsung dibawa ke karya berikutnya.
 
 ### 7.4 Laporan dan takedown
@@ -261,10 +264,12 @@ Cadangan melihat karya proyek di antriannya setelah karya itu melewati batas mer
 - **Keandalan:** backup harian ke lokasi di luar server, uji pemulihan berkala.
 - **Bahasa:** semua teks UI dan pesan error berbahasa Indonesia.
 
-## 11. Pertanyaan terbuka
+## 11. Keputusan yang sudah diambil
 
-1. Apakah penolakan bisa diajukan banding?
-2. Berapa lama tanda "sedang dibuka" bertahan sebelum kedaluwarsa (usul: 30 menit)?
-3. Batas berapa kali username boleh diganti?
-4. Berapa lama kenaikan kelas bisa dibatalkan (usul: 14 hari)?
-5. Apakah karya alumni yang tidak aktif bertahun-tahun tetap tayang tanpa batas waktu (usul: ya)?
+| Pertanyaan | Keputusan |
+|---|---|
+| Apakah penolakan bisa dibanding? | Tidak |
+| Berapa lama tanda "sedang dibuka" bertahan? | 30 menit |
+| Berapa kali username boleh diganti? | Maksimal 2 kali dalam 30 hari |
+| Berapa lama kenaikan kelas bisa dibatalkan? | 14 hari |
+| Apakah karya alumni tetap tayang? | Ya, tanpa batas waktu |
