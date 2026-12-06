@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grafikarsa.com/schemas/blocks/template-slots.schema.json",
+  "title": "Bagian template (template_versions.slots)",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 40,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "key",
+      "type",
+      "hint",
+      "required"
+    ],
+    "properties": {
+      "key": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]{2,40}$"
+      },
+      "type": {
+        "$ref": "body.schema.json#/$defs/blockType"
+      },
+      "hint": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "required": {
+        "type": "boolean"
+      }
+    }
+  }
+}
