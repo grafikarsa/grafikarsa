@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/pdf.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/pdf.schema.json",
   "title": "Block PDF",
   "description": "File diunggah lewat API; ditampilkan sebagai pratinjau + tautan unduh, tidak pernah sebagai HTML.",
   "type": "object",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/ppt.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/ppt.schema.json",
   "title": "Block presentasi",
   "description": "Unggahan file PowerPoint, atau tautan Google Slides.",
   "oneOf": [

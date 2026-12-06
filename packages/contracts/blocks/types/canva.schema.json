@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/canva.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/canva.schema.json",
   "title": "Block Canva",
   "type": "object",
   "additionalProperties": false,

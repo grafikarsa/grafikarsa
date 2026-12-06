@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/text.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/text.schema.json",
   "title": "Block teks",
   "description": "Subset dokumen TipTap. Tidak ada HTML; renderer hanya mengenal node dan mark di bawah.",
   "type": "object",

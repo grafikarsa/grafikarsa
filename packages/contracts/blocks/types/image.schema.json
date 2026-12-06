@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/image.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/image.schema.json",
   "title": "Block gambar",
   "type": "object",
   "additionalProperties": false,

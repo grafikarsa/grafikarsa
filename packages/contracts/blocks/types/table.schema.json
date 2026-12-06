@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/table.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/table.schema.json",
   "title": "Block tabel",
   "description": "Teks biasa di setiap sel. Jumlah sel per baris harus sama dengan jumlah header (dicek di service).",
   "type": "object",

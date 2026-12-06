@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/youtube.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/youtube.schema.json",
   "title": "Block video YouTube",
   "description": "Hanya ID video; URL embed dibentuk renderer (youtube-nocookie.com).",
   "type": "object",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://grafikarsa.com/schemas/blocks/button.schema.json",
+  "$id": "https://grafikarsa.com/schemas/blocks/types/button.schema.json",
   "title": "Block tombol tautan",
   "description": "Tombol ke situs luar (demo, repositori, dll.). Dibuka di tab baru dengan rel=\"noopener noreferrer nofollow ugc\".",
   "type": "object",
