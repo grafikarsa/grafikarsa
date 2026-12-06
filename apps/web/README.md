@@ -41,3 +41,5 @@ dan komponen contoh untuk memastikan tema terang/gelap berjalan.
 
 Warna hanya lewat token di `app/globals.css` (lihat `docs/design-system.md`);
 jangan memakai hex langsung di komponen.
+
+Halaman pengembangan: `/dev/komponen`, `/dev/token`, `/dev/navigasi` (hanya saat pengembangan).

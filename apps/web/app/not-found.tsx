@@ -1,20 +1,24 @@
 import Link from "next/link";
 
-export default function NotFound() {
+import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
+import { getViewer } from "@/lib/auth/viewer";
+
+export default async function NotFound() {
+  const viewer = await getViewer();
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-3xl flex-col items-start justify-center px-4 py-12">
-      <h1 className="text-2xl font-extrabold tracking-tight">
-        Halaman tidak ditemukan
-      </h1>
-      <p className="mt-2 text-[15px] text-foreground-muted">
-        Halaman yang kamu cari tidak ada atau sudah dipindahkan.
-      </p>
-      <Link
-        href="/"
-        className="mt-6 inline-flex h-10 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
-      >
-        Kembali ke beranda
-      </Link>
-    </main>
+    <AppShell viewer={viewer}>
+      <PageHeader title="Halaman tidak ditemukan" />
+      <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
+        <p className="text-[15px] text-foreground-muted">
+          Halaman ini tidak ada atau kamu tidak punya akses.
+        </p>
+        <Button asChild>
+          <Link href="/">Ke beranda</Link>
+        </Button>
+      </div>
+    </AppShell>
   );
 }
