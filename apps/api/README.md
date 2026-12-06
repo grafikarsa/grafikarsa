@@ -64,6 +64,23 @@ make admin-create NAME="Nama Admin" USERNAME=admin.sekolah
 Jenis akun bawaan `tendik`; pakai `--account-type guru` lewat `go run ./cmd/admin create` bila perlu.
 Password sementara wajib diganti saat masuk pertama.
 
+## Test
+
+```sh
+cd apps/api
+go test ./...
+```
+
+Test integrasi berjalan terhadap PostgreSQL dan RustFS sungguhan lewat testcontainers, jadi **Docker harus
+berjalan**. Image `postgres:18.4-alpine` dan `rustfs/rustfs:1.0.4` diunduh sekali, lalu dipakai ulang.
+
+- Setiap test mendapat database baru hasil salinan template yang sudah dimigrasi, sehingga test tidak saling
+  mengotori data.
+- `GK_TEST_DATABASE_URL` opsional. Bila diset, helper memakai server PostgreSQL itu tanpa container dan tetap
+  membuat database baru per test.
+- Bila Docker tidak tersedia, test integrasi dilewati saat dijalankan lokal. Di CI (`CI=true`) test integrasi
+  **wajib** berjalan: tanpa Docker test gagal, bukan dilewati.
+
 ## Struktur
 
 ```
