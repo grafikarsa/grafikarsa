@@ -579,3 +579,179 @@ CREATE TABLE reports (
 );
 CREATE INDEX reports_open ON reports (major_id, created_at) WHERE state = 'terbuka';
 CREATE UNIQUE INDEX reports_one_open_per_reporter ON reports (reporter_id, target_type, target_id) WHERE state = 'terbuka';
+
+-- =====================================================================
+-- 8. Sosial
+-- =====================================================================
+
+CREATE TABLE follows (
+  follower_id  uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  followee_id  uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (follower_id, followee_id),
+  CHECK (follower_id <> followee_id)
+);
+CREATE INDEX follows_followee ON follows (followee_id, created_at DESC);
+
+CREATE TABLE appreciations (
+  user_id     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  work_id     uuid NOT NULL REFERENCES works (id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, work_id)
+);
+CREATE INDEX appreciations_work ON appreciations (work_id, created_at DESC);
+
+CREATE TABLE saved_works (
+  user_id     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  work_id     uuid NOT NULL REFERENCES works (id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, work_id)
+);
+
+-- Komentar teks biasa (tanpa HTML). Balasan satu tingkat: parent selalu komentar akar.
+CREATE TABLE comments (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  work_id     uuid NOT NULL REFERENCES works (id) ON DELETE CASCADE,
+  author_id   uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  parent_id   uuid REFERENCES comments (id) ON DELETE CASCADE,
+  body        text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+  edited_at   timestamptz,
+  hidden_at   timestamptz,                             -- disembunyikan moderator lewat laporan
+  hidden_by   uuid REFERENCES users (id),
+  deleted_at  timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  legacy_v1_id uuid UNIQUE
+);
+CREATE INDEX comments_work ON comments (work_id, created_at) WHERE deleted_at IS NULL;
+CREATE INDEX comments_parent ON comments (parent_id);
+
+-- Tayangan unik per penonton per hari (penonton = hash user id atau hash sesi anonim).
+CREATE TABLE work_views (
+  work_id     uuid NOT NULL REFERENCES works (id) ON DELETE CASCADE,
+  viewer_key  bytea NOT NULL,
+  day         date NOT NULL,
+  PRIMARY KEY (work_id, day, viewer_key)
+);
+
+-- Penghitung untuk daftar dan urutan "populer". Diperbarui job, bukan di request.
+CREATE TABLE work_stats (
+  work_id              uuid PRIMARY KEY REFERENCES works (id) ON DELETE CASCADE,
+  views                integer NOT NULL DEFAULT 0,
+  appreciations        integer NOT NULL DEFAULT 0,
+  comments             integer NOT NULL DEFAULT 0,
+  appreciations_7d     integer NOT NULL DEFAULT 0,
+  appreciations_30d    integer NOT NULL DEFAULT 0,
+  updated_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX work_stats_popular_7d ON work_stats (appreciations_7d DESC);
+CREATE INDEX work_stats_popular_30d ON work_stats (appreciations_30d DESC);
+CREATE INDEX work_stats_popular_all ON work_stats (appreciations DESC);
+
+-- =====================================================================
+-- 9. Notifikasi dan email
+-- =====================================================================
+
+CREATE TABLE notifications (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  user_id     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  type        text NOT NULL CHECK (type IN (
+                'pengikut_baru', 'apresiasi', 'komentar', 'balasan_komentar',
+                'karya_disetujui', 'karya_perlu_revisi', 'karya_ditolak', 'karya_diturunkan',
+                'review_masuk', 'antrian_lewat_batas', 'tenggat_proyek', 'masukan_diperbarui')),
+  actor_id    uuid REFERENCES users (id) ON DELETE SET NULL,
+  work_id     uuid REFERENCES works (id) ON DELETE CASCADE,
+  project_id  uuid REFERENCES projects (id) ON DELETE CASCADE,
+  comment_id  uuid REFERENCES comments (id) ON DELETE CASCADE,
+  data        jsonb NOT NULL DEFAULT '{}',
+  read_at     timestamptz,
+  emailed_at  timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  legacy_v1_id uuid UNIQUE
+);
+CREATE INDEX notifications_user ON notifications (user_id, created_at DESC);
+CREATE INDEX notifications_unread ON notifications (user_id) WHERE read_at IS NULL;
+
+CREATE TABLE notification_preferences (
+  user_id   uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  type      text NOT NULL,
+  in_app    boolean NOT NULL DEFAULT true,
+  email     boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (user_id, type)
+);
+
+-- Konfigurasi SMTP (satu baris). Password terenkripsi dengan kunci dari environment, tidak pernah dikirim ke klien.
+CREATE TABLE smtp_config (
+  id                  boolean PRIMARY KEY DEFAULT true CHECK (id),
+  enabled             boolean NOT NULL DEFAULT false,
+  host                text,
+  port                integer CHECK (port BETWEEN 1 AND 65535),
+  encryption          text NOT NULL DEFAULT 'starttls' CHECK (encryption IN ('starttls', 'tls', 'none')),
+  username            text,
+  password_ciphertext bytea,
+  from_name           text CHECK (char_length(from_name) <= 100),
+  from_address        text,
+  last_test_at        timestamptz,
+  last_test_ok        boolean,
+  updated_by          uuid REFERENCES users (id),
+  updated_at          timestamptz NOT NULL DEFAULT now(),
+  CHECK (NOT enabled OR (host IS NOT NULL AND port IS NOT NULL AND from_address IS NOT NULL))
+);
+
+-- =====================================================================
+-- 10. Masukan, pengaturan, audit, rubrik, warisan v1
+-- =====================================================================
+
+CREATE TABLE feedback (
+  id                  uuid PRIMARY KEY DEFAULT uuidv7(),
+  user_id             uuid REFERENCES users (id) ON DELETE SET NULL,   -- NULL = tamu
+  category            text NOT NULL CHECK (category IN ('bug', 'saran', 'lainnya')),
+  message             text NOT NULL CHECK (char_length(message) BETWEEN 5 AND 2000),
+  attachment_media_id uuid REFERENCES media (id) ON DELETE SET NULL,
+  status              text NOT NULL DEFAULT 'baru' CHECK (status IN ('baru', 'dibaca', 'selesai')),
+  admin_note          text CHECK (char_length(admin_note) <= 2000),
+  handled_by          uuid REFERENCES users (id),
+  handled_at          timestamptz,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  legacy_v1_id        uuid UNIQUE
+);
+CREATE INDEX feedback_status ON feedback (status, created_at DESC);
+
+-- Pengaturan aplikasi. Kunci: 'queue.warn_days', 'queue.danger_days', 'upload.image_max_mb', ...
+CREATE TABLE settings (
+  key         text PRIMARY KEY CHECK (key ~ '^[a-z_]+(\.[a-z_]+)+$'),
+  value       jsonb NOT NULL,
+  updated_by  uuid REFERENCES users (id),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE audit_logs (
+  id           uuid PRIMARY KEY DEFAULT uuidv7(),
+  actor_id     uuid REFERENCES users (id) ON DELETE SET NULL,
+  action       text NOT NULL CHECK (action ~ '^[a-z_]+\.[a-z_]+$'),   -- 'role.grant', 'work.takedown', ...
+  target_type  text,
+  target_id    uuid,
+  major_id     uuid REFERENCES majors (id),            -- untuk filter log jurusan (koordinator)
+  data         jsonb NOT NULL DEFAULT '{}',
+  ip           inet,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX audit_logs_created ON audit_logs (created_at DESC);
+CREATE INDEX audit_logs_target ON audit_logs (target_type, target_id);
+CREATE INDEX audit_logs_major ON audit_logs (major_id, created_at DESC);
+
+-- Metrik penilaian dari v1 (dipakai fase 2 sebagai rubrik default).
+CREATE TABLE rubric_metrics (
+  id          uuid PRIMARY KEY DEFAULT uuidv7(),
+  name        text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 100),
+  description text CHECK (char_length(description) <= 1000),
+  position    smallint NOT NULL DEFAULT 0,
+  is_active   boolean NOT NULL DEFAULT true,
+  legacy_v1_id uuid UNIQUE
+);
+
+-- Redirect URL v1 yang tidak bisa diturunkan dari aturan umum (mis. slug yang dinormalisasi).
+CREATE TABLE legacy_redirects (
+  from_path   text PRIMARY KEY,
+  to_path     text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
