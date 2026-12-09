@@ -11,10 +11,25 @@ import (
 
 type ContentBlockHandler struct {
 	portfolioRepo *repository.PortfolioRepository
+	adminRepo     *repository.AdminRepository
 }
 
-func NewContentBlockHandler(portfolioRepo *repository.PortfolioRepository) *ContentBlockHandler {
-	return &ContentBlockHandler{portfolioRepo: portfolioRepo}
+func NewContentBlockHandler(portfolioRepo *repository.PortfolioRepository, adminRepo *repository.AdminRepository) *ContentBlockHandler {
+	return &ContentBlockHandler{portfolioRepo: portfolioRepo, adminRepo: adminRepo}
+}
+
+// canManage reports whether the current user may edit the portfolio's blocks:
+// the owner, an admin, or a holder of the "portfolios" capability (special role).
+func (h *ContentBlockHandler) canManage(c *fiber.Ctx, ownerID uuid.UUID) bool {
+	currentUserID := middleware.GetUserID(c)
+	if currentUserID == nil {
+		return false
+	}
+	if *currentUserID == ownerID || middleware.IsAdminOrHasCapability(c, "portfolios") {
+		return true
+	}
+	ok, err := h.adminRepo.HasCapability(*currentUserID, "portfolios")
+	return err == nil && ok
 }
 
 func (h *ContentBlockHandler) Create(c *fiber.Ctx) error {
@@ -25,7 +40,6 @@ func (h *ContentBlockHandler) Create(c *fiber.Ctx) error {
 		))
 	}
 
-	currentUserID := middleware.GetUserID(c)
 	portfolio, err := h.portfolioRepo.FindByID(portfolioID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse(
@@ -33,9 +47,7 @@ func (h *ContentBlockHandler) Create(c *fiber.Ctx) error {
 		))
 	}
 
-	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdmin := middleware.GetUserRole(c) == "admin"
-	if !isOwner && !isAdmin {
+	if !h.canManage(c, portfolio.UserID) {
 		return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
 			"FORBIDDEN", "Anda tidak memiliki akses",
 		))
@@ -92,7 +104,6 @@ func (h *ContentBlockHandler) Update(c *fiber.Ctx) error {
 		))
 	}
 
-	currentUserID := middleware.GetUserID(c)
 	portfolio, err := h.portfolioRepo.FindByID(portfolioID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse(
@@ -100,9 +111,7 @@ func (h *ContentBlockHandler) Update(c *fiber.Ctx) error {
 		))
 	}
 
-	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdmin := middleware.GetUserRole(c) == "admin"
-	if !isOwner && !isAdmin {
+	if !h.canManage(c, portfolio.UserID) {
 		return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
 			"FORBIDDEN", "Anda tidak memiliki akses",
 		))
@@ -156,7 +165,6 @@ func (h *ContentBlockHandler) Delete(c *fiber.Ctx) error {
 		))
 	}
 
-	currentUserID := middleware.GetUserID(c)
 	portfolio, err := h.portfolioRepo.FindByID(portfolioID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse(
@@ -164,9 +172,7 @@ func (h *ContentBlockHandler) Delete(c *fiber.Ctx) error {
 		))
 	}
 
-	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdmin := middleware.GetUserRole(c) == "admin"
-	if !isOwner && !isAdmin {
+	if !h.canManage(c, portfolio.UserID) {
 		return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
 			"FORBIDDEN", "Anda tidak memiliki akses",
 		))
@@ -196,7 +202,6 @@ func (h *ContentBlockHandler) Reorder(c *fiber.Ctx) error {
 		))
 	}
 
-	currentUserID := middleware.GetUserID(c)
 	portfolio, err := h.portfolioRepo.FindByID(portfolioID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse(
@@ -204,9 +209,7 @@ func (h *ContentBlockHandler) Reorder(c *fiber.Ctx) error {
 		))
 	}
 
-	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdmin := middleware.GetUserRole(c) == "admin"
-	if !isOwner && !isAdmin {
+	if !h.canManage(c, portfolio.UserID) {
 		return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
 			"FORBIDDEN", "Anda tidak memiliki akses",
 		))

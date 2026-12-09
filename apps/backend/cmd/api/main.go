@@ -101,7 +101,7 @@ func main() {
 	userHandler := handler.NewUserHandler(userRepo, followRepo, notificationService)
 	profileHandler := handler.NewProfileHandler(userRepo, adminRepo)
 	portfolioHandler := handler.NewPortfolioHandler(portfolioRepo, userRepo, viewRepo, interestRepo, notificationService, adminRepo)
-	contentBlockHandler := handler.NewContentBlockHandler(portfolioRepo)
+	contentBlockHandler := handler.NewContentBlockHandler(portfolioRepo, adminRepo)
 	adminHandler := handler.NewAdminHandler(adminRepo, userRepo, portfolioRepo, notificationService)
 	uploadHandler := handler.NewUploadHandler(minioClient, userRepo, portfolioRepo)
 	publicHandler := handler.NewPublicHandler(adminRepo, userRepo)
