@@ -63,6 +63,7 @@ export interface User {
   tahun_lulus?: number;
   kelas?: Kelas;
   jurusan?: Jurusan;
+  admin_scope?: Jurusan;
   class_history?: ClassHistory[];
   social_links?: SocialLink[];
   follower_count?: number;

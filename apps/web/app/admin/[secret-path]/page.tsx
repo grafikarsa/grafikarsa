@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FloatingPaths } from '@/components/floating-paths';
-import { authApi } from '@/lib/api';
+import { authApi, profileApi } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { ChevronLeft, Loader2, Shield, User } from 'lucide-react';
 
@@ -36,14 +36,34 @@ export default function AdminLoginPage() {
 
   const loginMutation = useMutation({
     mutationFn: (data: LoginFormData) => authApi.login(data),
-    onSuccess: (response) => {
+    onSuccess: async (response) => {
       if (response.data) {
         const { access_token, user } = response.data;
-        if (user.role !== 'admin') {
-          toast.error('Akses ditolak. Hanya admin yang dapat login.');
+
+        // Fetch the full profile so special-role users get capabilities and admin scope.
+        let profile = user;
+        try {
+          const meResponse = await profileApi.getMe();
+          if (meResponse.success && meResponse.data) {
+            profile = meResponse.data;
+          }
+        } catch {
+          // Keep the basic login payload; access is checked below.
+        }
+
+        const hasAdminAccess =
+          profile.role === 'admin' ||
+          (profile.capabilities?.length ?? 0) > 0 ||
+          (profile.special_roles?.some(
+            (role) => role.is_active && (role.capabilities?.length ?? 0) > 0
+          ) ?? false);
+
+        if (!hasAdminAccess) {
+          toast.error('Akses ditolak. Akun ini tidak memiliki wewenang admin.');
           return;
         }
-        login(access_token, user);
+
+        login(access_token, profile);
         toast.success('Login berhasil');
         router.push('/admin');
       }
