@@ -76,6 +76,7 @@ type ProfileDTO struct {
 	TahunLulus     *int                 `json:"tahun_lulus,omitempty"`
 	Kelas          *KelasDTO            `json:"kelas,omitempty"`
 	Jurusan        *JurusanDTO          `json:"jurusan,omitempty"`
+	AdminScope     *JurusanDTO          `json:"admin_scope,omitempty"`
 	SocialLinks    []SocialLinkDTO      `json:"social_links,omitempty"`
 	// Contact info
 	Phone          *string              `json:"phone,omitempty"`

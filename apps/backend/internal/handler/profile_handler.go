@@ -85,6 +85,23 @@ func (h *ProfileHandler) GetMe(c *fiber.Ctx) error {
 		}
 	}
 
+	// Admin Jurusan scope (separate from the user's own academic major).
+	if user.AdminScopeJurusan != nil {
+		profileDTO.AdminScope = &dto.JurusanDTO{
+			ID:   user.AdminScopeJurusan.ID,
+			Nama: user.AdminScopeJurusan.Nama,
+			Kode: user.AdminScopeJurusan.Kode,
+		}
+	} else if user.AdminScopeJurusanID != nil && h.adminRepo != nil {
+		if jurusan, err := h.adminRepo.FindJurusanByID(*user.AdminScopeJurusanID); err == nil {
+			profileDTO.AdminScope = &dto.JurusanDTO{
+				ID:   jurusan.ID,
+				Nama: jurusan.Nama,
+				Kode: jurusan.Kode,
+			}
+		}
+	}
+
 	// Get special roles and capabilities
 	if h.adminRepo != nil {
 		specialRoles, _ := h.adminRepo.GetUserSpecialRoles(user.ID)

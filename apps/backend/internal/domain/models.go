@@ -187,6 +187,10 @@ type User struct {
 	LastLoginAt  *time.Time       `json:"last_login_at,omitempty"`
 	Kelas        *Kelas           `gorm:"foreignKey:KelasID" json:"kelas,omitempty"`
 	SocialLinks  []UserSocialLink `gorm:"foreignKey:UserID" json:"social_links,omitempty"`
+
+	// Admin Jurusan scope. NULL means global (full admin or global special role).
+	AdminScopeJurusanID *uuid.UUID `gorm:"column:admin_scope_jurusan_id;type:uuid" json:"admin_scope_jurusan_id,omitempty"`
+	AdminScopeJurusan   *Jurusan   `gorm:"foreignKey:AdminScopeJurusanID" json:"admin_scope_jurusan,omitempty"`
 }
 
 func (User) TableName() string { return "users" }
@@ -558,6 +562,20 @@ type UserSpecialRole struct {
 }
 
 func (UserSpecialRole) TableName() string { return "user_special_roles" }
+
+// AdminAuditLog records admin mutations, including the actor's major scope.
+type AdminAuditLog struct {
+	ID                  uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	ActorID             *uuid.UUID `gorm:"type:uuid" json:"actor_id,omitempty"`
+	ActorScopeJurusanID *uuid.UUID `gorm:"type:uuid" json:"actor_scope_jurusan_id,omitempty"`
+	Action              string     `gorm:"type:varchar(80);not null" json:"action"`
+	TargetType          string     `gorm:"type:varchar(60);not null" json:"target_type"`
+	TargetID            *uuid.UUID `gorm:"type:uuid" json:"target_id,omitempty"`
+	Metadata            JSONB      `gorm:"type:jsonb;not null;default:'{}'" json:"metadata"`
+	CreatedAt           time.Time  `gorm:"not null;default:CURRENT_TIMESTAMP" json:"created_at"`
+}
+
+func (AdminAuditLog) TableName() string { return "admin_audit_logs" }
 
 // ============================================================================
 // SMART FEED ALGORITHM MODELS

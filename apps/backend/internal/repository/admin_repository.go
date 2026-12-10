@@ -358,7 +358,7 @@ func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusa
 	query.Count(&total)
 
 	offset := (page - 1) * limit
-	err := query.Preload("Kelas.Jurusan").
+	err := query.Preload("Kelas.Jurusan").Preload("AdminScopeJurusan").
 		Offset(offset).Limit(limit).
 		Order("users.created_at DESC").
 		Find(&users).Error
@@ -657,6 +657,34 @@ func (r *AdminRepository) HasCapability(userID uuid.UUID, capability string) (bo
 		}
 	}
 	return false, nil
+}
+
+// GetAdminScope returns the major scope for a non-admin admin user.
+// A nil scope means the user is global (full admin or global special role).
+func (r *AdminRepository) GetAdminScope(userID uuid.UUID) (*uuid.UUID, error) {
+	var user domain.User
+	err := r.db.Select("admin_scope_jurusan_id").
+		Where("id = ? AND deleted_at IS NULL", userID).
+		First(&user).Error
+	if err != nil {
+		return nil, err
+	}
+	return user.AdminScopeJurusanID, nil
+}
+
+// SetAdminScope sets or clears the major scope for a non-admin user.
+func (r *AdminRepository) SetAdminScope(userID uuid.UUID, jurusanID *uuid.UUID) error {
+	return r.db.Model(&domain.User{}).
+		Where("id = ? AND deleted_at IS NULL", userID).
+		Update("admin_scope_jurusan_id", jurusanID).Error
+}
+
+// CreateAuditLog records an admin mutation.
+func (r *AdminRepository) CreateAuditLog(log *domain.AdminAuditLog) error {
+	if log.ID == uuid.Nil {
+		log.ID = uuid.New()
+	}
+	return r.db.Create(log).Error
 }
 
 // GetActiveSpecialRoles returns only active special roles (for assignment UI)

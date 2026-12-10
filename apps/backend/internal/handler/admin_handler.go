@@ -31,6 +31,22 @@ func NewAdminHandler(adminRepo *repository.AdminRepository, userRepo *repository
 	}
 }
 
+// audit records an admin mutation together with the actor's major scope.
+func (h *AdminHandler) audit(c *fiber.Ctx, action, targetType string, targetID *uuid.UUID, metadata domain.JSONB) {
+	actorID := middleware.GetUserID(c)
+	scope := middleware.GetAdminScope(c)
+	if err := h.adminRepo.CreateAuditLog(&domain.AdminAuditLog{
+		ActorID:             actorID,
+		ActorScopeJurusanID: scope,
+		Action:              action,
+		TargetType:          targetType,
+		TargetID:            targetID,
+		Metadata:            metadata,
+	}); err != nil {
+		log.Printf("failed to create admin audit log: %v", err)
+	}
+}
+
 // Jurusan Handlers
 func (h *AdminHandler) ListJurusan(c *fiber.Ctx) error {
 	jurusan, err := h.adminRepo.ListJurusan()
@@ -800,6 +816,13 @@ func (h *AdminHandler) ListUsers(c *fiber.Ctx) error {
 				uDTO.Jurusan = &dto.JurusanDTO{ID: u.Kelas.Jurusan.ID, Nama: u.Kelas.Jurusan.Nama}
 			}
 		}
+		if u.AdminScopeJurusan != nil {
+			uDTO.AdminScope = &dto.JurusanDTO{
+				ID:   u.AdminScopeJurusan.ID,
+				Nama: u.AdminScopeJurusan.Nama,
+				Kode: u.AdminScopeJurusan.Kode,
+			}
+		}
 		result = append(result, uDTO)
 	}
 
@@ -837,6 +860,13 @@ func (h *AdminHandler) GetUser(c *fiber.Ctx) error {
 			result.Jurusan = &dto.JurusanDTO{ID: user.Kelas.Jurusan.ID, Nama: user.Kelas.Jurusan.Nama}
 		}
 	}
+	if user.AdminScopeJurusan != nil {
+		result.AdminScope = &dto.JurusanDTO{
+			ID:   user.AdminScopeJurusan.ID,
+			Nama: user.AdminScopeJurusan.Nama,
+			Kode: user.AdminScopeJurusan.Kode,
+		}
+	}
 
 	classHistory, _ := h.userRepo.GetClassHistory(user.ID)
 	for _, ch := range classHistory {
@@ -855,6 +885,54 @@ func (h *AdminHandler) GetUser(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(dto.SuccessResponse(result, ""))
+}
+
+// SetUserAdminScope sets or clears a non-admin user's major scope.
+// Only full/global admins may call this (enforced by RequireGlobalScope).
+func (h *AdminHandler) SetUserAdminScope(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
+	}
+
+	user, err := h.userRepo.FindByID(id)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("USER_NOT_FOUND", "User tidak ditemukan"))
+	}
+
+	var req dto.SetAdminScopeRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Request body tidak valid"))
+	}
+
+	if user.Role == domain.RoleAdmin && req.JurusanID != nil {
+		return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse(
+			"ADMIN_SCOPE_NOT_ALLOWED",
+			"Admin global tidak boleh memiliki cakupan jurusan",
+		))
+	}
+
+	if req.JurusanID != nil {
+		if _, err := h.adminRepo.FindJurusanByID(*req.JurusanID); err != nil {
+			return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("JURUSAN_NOT_FOUND", "Jurusan tidak ditemukan"))
+		}
+	}
+
+	if err := h.adminRepo.SetAdminScope(id, req.JurusanID); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memperbarui cakupan admin jurusan"))
+	}
+
+	metadata := domain.JSONB{}
+	if req.JurusanID != nil {
+		metadata["jurusan_id"] = req.JurusanID.String()
+		metadata["action"] = "set"
+	} else {
+		metadata["jurusan_id"] = nil
+		metadata["action"] = "clear"
+	}
+	h.audit(c, "admin_scope.update", "user", &id, metadata)
+
+	return c.JSON(dto.SuccessResponse(nil, "Cakupan admin jurusan berhasil diperbarui"))
 }
 
 func (h *AdminHandler) CreateUser(c *fiber.Ctx) error {
@@ -950,6 +1028,12 @@ func (h *AdminHandler) UpdateUser(c *fiber.Ctx) error {
 		user.Nama = *req.Nama
 	}
 	if req.Role != nil {
+		if domain.UserRole(*req.Role) == domain.RoleAdmin && user.AdminScopeJurusanID != nil {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse(
+				"ADMIN_SCOPE_NOT_ALLOWED",
+				"Cabut cakupan admin jurusan terlebih dahulu sebelum menjadikan user admin global",
+			))
+		}
 		user.Role = domain.UserRole(*req.Role)
 	}
 	if req.NISN != nil {
