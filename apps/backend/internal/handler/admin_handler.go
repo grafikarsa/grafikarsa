@@ -1129,13 +1129,17 @@ func (h *AdminHandler) ListPendingPortfolios(c *fiber.Ctx) error {
 	limit, _ := strconv.Atoi(c.Query("limit", "20"))
 	sort := c.Query("sort", "-created_at")
 
-	var jurusanID *uuid.UUID
+	var jurusanID, kelasID *uuid.UUID
 	if id := c.Query("jurusan_id"); id != "" {
 		parsed, _ := uuid.Parse(id)
 		jurusanID = &parsed
 	}
+	if id := c.Query("kelas_id"); id != "" {
+		parsed, _ := uuid.Parse(id)
+		kelasID = &parsed
+	}
 
-	portfolios, total, err := h.adminRepo.ListPendingPortfolios(search, jurusanID, sort, page, limit)
+	portfolios, total, err := h.adminRepo.ListPendingPortfolios(search, jurusanID, kelasID, sort, page, limit)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data portfolio"))
 	}
@@ -1176,7 +1180,7 @@ func (h *AdminHandler) ListAllPortfolios(c *fiber.Ctx) error {
 	sort := c.Query("sort", "-created_at")
 
 	var status *string
-	var userID, jurusanID *uuid.UUID
+	var userID, jurusanID, kelasID *uuid.UUID
 
 	if s := c.Query("status"); s != "" {
 		status = &s
@@ -1189,8 +1193,12 @@ func (h *AdminHandler) ListAllPortfolios(c *fiber.Ctx) error {
 		parsed, _ := uuid.Parse(id)
 		jurusanID = &parsed
 	}
+	if id := c.Query("kelas_id"); id != "" {
+		parsed, _ := uuid.Parse(id)
+		kelasID = &parsed
+	}
 
-	portfolios, total, err := h.adminRepo.ListPortfolios(search, status, userID, jurusanID, sort, page, limit)
+	portfolios, total, err := h.adminRepo.ListPortfolios(search, status, userID, jurusanID, kelasID, sort, page, limit)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data portfolio"))
 	}
@@ -1201,8 +1209,16 @@ func (h *AdminHandler) ListAllPortfolios(c *fiber.Ctx) error {
 			ID: p.ID, Judul: p.Judul, Slug: p.Slug, ThumbnailURL: p.ThumbnailURL, Status: string(p.Status), CreatedAt: p.CreatedAt,
 		}
 		if p.User != nil {
+			var kelasNama, jurusanNama *string
+			if p.User.Kelas != nil {
+				kelasNama = &p.User.Kelas.Nama
+				if p.User.Kelas.Jurusan != nil {
+					jurusanNama = &p.User.Kelas.Jurusan.Nama
+				}
+			}
 			pDTO.User = &dto.PortfolioUserDTO{
-				ID: p.User.ID, Username: p.User.Username, Nama: p.User.Nama, AvatarURL: p.User.AvatarURL, Role: string(p.User.Role),
+				ID: p.User.ID, Username: p.User.Username, Nama: p.User.Nama, AvatarURL: p.User.AvatarURL,
+				Role: string(p.User.Role), KelasNama: kelasNama, JurusanNama: jurusanNama,
 			}
 		}
 		result = append(result, pDTO)
