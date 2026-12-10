@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -19,7 +19,6 @@ import {
   Mail,
   Calendar,
   MapPin,
-  ExternalLink,
   X,
   Check,
   AlertCircle,
@@ -70,11 +69,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
-import { adminUsersApi, adminMajorsApi, adminClassesApi, uploadsApi, adminSpecialRolesApi } from '@/lib/api/admin';
+import { adminUsersApi, adminClassesApi, uploadsApi, adminSpecialRolesApi } from '@/lib/api/admin';
+import { publicApi } from '@/lib/api';
 import { User, UserRole, SpecialRole, generateBgColor } from '@/lib/types';
 import { useDebounce } from '@/lib/hooks/use-debounce';
 import { formatDate } from '@/lib/utils/format';
-import { Checkbox } from '@/components/ui/checkbox';
 import { SocialChip } from '@/components/user/social-chip';
 
 const roleOptions = [
@@ -111,7 +110,31 @@ export default function AdminUsersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [jurusanFilter, setJurusanFilter] = useState('all');
+  const [kelasFilter, setKelasFilter] = useState('all');
   const [page, setPage] = useState(1);
+
+  const { data: jurusanData } = useQuery({
+    queryKey: ['jurusan-filter-options'],
+    queryFn: () => publicApi.getJurusan(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: kelasData } = useQuery({
+    queryKey: ['kelas-filter-options'],
+    queryFn: () => publicApi.getKelas(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const jurusanList = useMemo(() => jurusanData?.data || [], [jurusanData]);
+  const kelasList = useMemo(() => kelasData?.data || [], [kelasData]);
+  const filteredKelasList = useMemo(
+    () =>
+      jurusanFilter === 'all'
+        ? kelasList
+        : kelasList.filter((kelas) => kelas.jurusan.id === jurusanFilter),
+    [kelasList, jurusanFilter]
+  );
 
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -133,12 +156,14 @@ export default function AdminUsersPage() {
 
   // Fetch users
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-users', searchQuery, roleFilter, statusFilter, page],
+    queryKey: ['admin-users', searchQuery, roleFilter, statusFilter, jurusanFilter, kelasFilter, page],
     queryFn: () =>
       adminUsersApi.getUsers({
         search: searchQuery || undefined,
         role: roleFilter === 'all' ? undefined : roleFilter,
         is_active: statusFilter === 'all' ? undefined : statusFilter === 'active',
+        jurusan_id: jurusanFilter === 'all' ? undefined : jurusanFilter,
+        kelas_id: kelasFilter === 'all' ? undefined : kelasFilter,
         page,
         limit: 15,
       }),
@@ -178,6 +203,13 @@ export default function AdminUsersPage() {
   const debugMode = getDebugEmptyState();
   const displayUsers = debugMode ? [] : users;
 
+  const hasActiveFilters =
+    searchQuery !== '' ||
+    roleFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    jurusanFilter !== 'all' ||
+    kelasFilter !== 'all';
+
   const handleViewDetail = (user: User) => {
     setSelectedUser(user);
     setShowDetailModal(true);
@@ -195,8 +227,10 @@ export default function AdminUsersPage() {
         <div className="sticky top-0 z-50 bg-background/95 px-4 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6 lg:px-8 border-b">
           <div className="mx-auto w-full max-w-[1600px] flex flex-wrap gap-3">
             <Skeleton className="h-10 flex-1 min-w-[200px]" />
-            <Skeleton className="h-10 w-40" />
-            <Skeleton className="h-10 w-40" />
+            <Skeleton className="h-10 w-36" />
+            <Skeleton className="h-10 w-36" />
+            <Skeleton className="h-10 w-56" />
+            <Skeleton className="h-10 w-36" />
             <Skeleton className="h-10 w-24" />
             <Skeleton className="h-10 w-36" />
           </div>
@@ -238,7 +272,7 @@ export default function AdminUsersPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="w-36">
               <SelectValue placeholder="Filter role" />
             </SelectTrigger>
             <SelectContent>
@@ -256,7 +290,7 @@ export default function AdminUsersPage() {
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="w-36">
               <SelectValue placeholder="Filter status" />
             </SelectTrigger>
             <SelectContent>
@@ -267,14 +301,55 @@ export default function AdminUsersPage() {
               ))}
             </SelectContent>
           </Select>
-          <Button variant="secondary" onClick={handleSearch}>
-            <Search className="mr-2 h-4 w-4" />
-            Cari
-          </Button>
-          <Button onClick={() => setShowCreateModal(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            Tambah User
-          </Button>
+          <Select
+            value={jurusanFilter}
+            onValueChange={(v) => {
+              setJurusanFilter(v);
+              setKelasFilter('all');
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-56" aria-label="Filter jurusan">
+              <SelectValue placeholder="Filter jurusan" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Jurusan</SelectItem>
+              {jurusanList.map((jurusan) => (
+                <SelectItem key={jurusan.id} value={jurusan.id}>
+                  {jurusan.nama}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={kelasFilter}
+            onValueChange={(v) => {
+              setKelasFilter(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-36" aria-label="Filter kelas">
+              <SelectValue placeholder="Filter kelas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Kelas</SelectItem>
+              {filteredKelasList.map((kelas) => (
+                <SelectItem key={kelas.id} value={kelas.id}>
+                  {kelas.nama}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="secondary" onClick={handleSearch}>
+              <Search className="mr-2 h-4 w-4" />
+              Cari
+            </Button>
+            <Button onClick={() => setShowCreateModal(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              Tambah User
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -291,16 +366,14 @@ export default function AdminUsersPage() {
                   <Users className="h-10 w-10 text-primary" />
                 </div>
                 <h3 className="mt-6 text-xl font-semibold">
-                  {searchQuery || roleFilter !== 'all' || statusFilter !== 'all'
-                    ? 'Tidak ada user yang sesuai'
-                    : 'Belum ada user'}
+                  {hasActiveFilters ? 'Tidak ada user yang sesuai' : 'Belum ada user'}
                 </h3>
                 <p className="mt-2 text-sm text-muted-foreground text-center max-w-sm">
-                  {searchQuery || roleFilter !== 'all' || statusFilter !== 'all'
+                  {hasActiveFilters
                     ? 'Coba ubah kata kunci pencarian atau filter untuk menemukan user yang Anda cari.'
                     : 'User yang terdaftar akan muncul di sini. Buat user pertama untuk memulai.'}
                 </p>
-                {!searchQuery && roleFilter === 'all' && statusFilter === 'all' && (
+                {!hasActiveFilters && (
                   <Button onClick={() => setShowCreateModal(true)} className="mt-6">
                     <Plus className="mr-2 h-4 w-4" />
                     Buat User Pertama
@@ -1015,6 +1088,7 @@ function UserFormModal({
           nisn: formData.role === 'student' || formData.role === 'alumni' ? (formData.nisn || undefined) : undefined,
           nis: formData.role === 'student' || formData.role === 'alumni' ? (formData.nis || undefined) : undefined,
           nip: formData.role === 'teacher' ? (formData.nip || undefined) : undefined,
+          kelas_id: formData.role === 'student' ? (formData.kelas_id || undefined) : undefined,
           tahun_masuk: formData.tahun_masuk,
           avatar_url: formData.avatar_url || undefined,
           banner_url: formData.banner_url || undefined,
