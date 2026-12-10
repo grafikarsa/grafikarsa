@@ -199,6 +199,9 @@ CREATE TABLE users (
     kelas_id UUID REFERENCES kelas(id) ON DELETE SET NULL,
     tahun_masuk INTEGER,
     tahun_lulus INTEGER,
+
+    -- Admin Jurusan scope (NULL = global admin / global special role)
+    admin_scope_jurusan_id UUID REFERENCES jurusan(id) ON DELETE RESTRICT,
     
     -- Teacher-specific fields (nullable for non-teachers)
     nip VARCHAR(30),
@@ -221,13 +224,15 @@ CREATE TABLE users (
     CONSTRAINT users_nisn_numeric CHECK (nisn IS NULL OR nisn ~ '^\d+$'),
     CONSTRAINT users_nip_numeric CHECK (nip IS NULL OR nip ~ '^\d+$'),
     CONSTRAINT users_tahun_masuk_valid CHECK (tahun_masuk IS NULL OR (tahun_masuk >= 2000 AND tahun_masuk <= 2100)),
-    CONSTRAINT users_tahun_lulus_valid CHECK (tahun_lulus IS NULL OR tahun_lulus >= tahun_masuk)
+    CONSTRAINT users_tahun_lulus_valid CHECK (tahun_lulus IS NULL OR tahun_lulus >= tahun_masuk),
+    CONSTRAINT users_admin_scope_role_check CHECK (role <> 'admin' OR admin_scope_jurusan_id IS NULL)
 );
 
 CREATE INDEX idx_users_username ON users(username) WHERE deleted_at IS NULL;
 CREATE INDEX idx_users_email ON users(email) WHERE deleted_at IS NULL;
 CREATE INDEX idx_users_role ON users(role) WHERE deleted_at IS NULL;
 CREATE INDEX idx_users_kelas ON users(kelas_id) WHERE deleted_at IS NULL AND kelas_id IS NOT NULL;
+CREATE INDEX idx_users_admin_scope_jurusan ON users(admin_scope_jurusan_id) WHERE admin_scope_jurusan_id IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX idx_users_nama_trgm ON users USING gin(nama gin_trgm_ops) WHERE deleted_at IS NULL;
 CREATE INDEX idx_users_show_email ON users(show_email) WHERE show_email = TRUE;
 CREATE INDEX idx_users_show_phone ON users(show_phone) WHERE show_phone = TRUE;
@@ -1010,6 +1015,24 @@ CREATE INDEX idx_user_special_roles_user ON user_special_roles(user_id);
 COMMENT ON TABLE user_special_roles IS 'Relasi many-to-many user dan special roles';
 COMMENT ON COLUMN user_special_roles.assigned_by IS 'Admin yang meng-assign role ini ke user';
 
+-- Admin audit log (includes the actor's major scope)
+CREATE TABLE admin_audit_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    actor_scope_jurusan_id UUID REFERENCES jurusan(id) ON DELETE SET NULL,
+    action VARCHAR(80) NOT NULL,
+    target_type VARCHAR(60) NOT NULL,
+    target_id UUID,
+    metadata JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_admin_audit_logs_actor ON admin_audit_logs(actor_id, created_at DESC);
+CREATE INDEX idx_admin_audit_logs_scope ON admin_audit_logs(actor_scope_jurusan_id, created_at DESC);
+CREATE INDEX idx_admin_audit_logs_created ON admin_audit_logs(created_at DESC);
+
+COMMENT ON TABLE admin_audit_logs IS 'Log aksi admin beserta cakupan jurusan pelakunya';
+
 -- Trigger for updated_at
 CREATE TRIGGER trg_special_roles_updated_at 
     BEFORE UPDATE ON special_roles 
@@ -1022,6 +1045,11 @@ INSERT INTO special_roles (nama, description, color, capabilities) VALUES
 ('Pengelola Akademik', 'Mengelola data jurusan, kelas, dan tahun ajaran', '#06b6d4', ARRAY['majors', 'classes', 'academic_years']),
 ('Penilai Portfolio', 'Menilai portfolio siswa', '#eab308', ARRAY['assessments', 'assessment_metrics']),
 ('Super Moderator', 'Akses hampir semua fitur admin', '#8b5cf6', ARRAY['dashboard', 'portfolios', 'moderation', 'assessments', 'assessment_metrics', 'tags', 'series', 'feedback'])
+ON CONFLICT (nama) DO NOTHING;
+
+-- Admin Jurusan: inactive until scope enforcement is fully deployed
+INSERT INTO special_roles (nama, description, color, capabilities, is_active) VALUES
+('Admin Jurusan', 'Mengelola users, kelas, portfolio, moderasi, dan penilaian di jurusannya', '#0ea5e9', ARRAY['dashboard', 'users', 'classes', 'portfolios', 'moderation', 'assessments'], FALSE)
 ON CONFLICT (nama) DO NOTHING;
 
 -- ============================================================================
