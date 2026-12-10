@@ -335,23 +335,24 @@ func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusa
 	var users []domain.User
 	var total int64
 
-	query := r.db.Model(&domain.User{}).Where("deleted_at IS NULL")
+	query := r.db.Model(&domain.User{}).Where("users.deleted_at IS NULL")
 
 	if search != "" {
-		query = query.Where("nama ILIKE ? OR username ILIKE ? OR email ILIKE ?",
+		query = query.Where("(users.nama ILIKE ? OR users.username ILIKE ? OR users.email ILIKE ?)",
 			"%"+search+"%", "%"+search+"%", "%"+search+"%")
 	}
 	if role != nil {
-		query = query.Where("role = ?", *role)
+		query = query.Where("users.role = ?", *role)
 	}
 	if kelasID != nil {
-		query = query.Where("kelas_id = ?", *kelasID)
-	} else if jurusanID != nil {
-		query = query.Joins("JOIN kelas ON users.kelas_id = kelas.id").
-			Where("kelas.jurusan_id = ?", *jurusanID)
+		query = query.Where("users.kelas_id = ?", *kelasID)
+	}
+	if jurusanID != nil {
+		query = query.Joins("JOIN kelas k ON users.kelas_id = k.id AND k.deleted_at IS NULL").
+			Where("k.jurusan_id = ?", *jurusanID)
 	}
 	if isActive != nil {
-		query = query.Where("is_active = ?", *isActive)
+		query = query.Where("users.is_active = ?", *isActive)
 	}
 
 	query.Count(&total)
@@ -359,7 +360,7 @@ func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusa
 	offset := (page - 1) * limit
 	err := query.Preload("Kelas.Jurusan").
 		Offset(offset).Limit(limit).
-		Order("created_at DESC").
+		Order("users.created_at DESC").
 		Find(&users).Error
 
 	return users, total, err
