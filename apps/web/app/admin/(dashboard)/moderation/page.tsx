@@ -1,16 +1,24 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Check, X, Eye, Loader2, Clock, FileText, AlertCircle } from 'lucide-react';
+import { Check, X, Eye, Loader2, Clock, AlertCircle, Search, SearchX, RotateCcw } from 'lucide-react';
 import Image from 'next/image';
 import { getDebugEmptyState } from '@/lib/utils/debug';
 import { DebugBanner } from '@/components/admin/debug-banner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Dialog,
@@ -25,7 +33,8 @@ import { Label } from '@/components/ui/label';
 import { adminPortfoliosApi } from '@/lib/api/admin';
 import { PortfolioCard } from '@/lib/types';
 import { BlockRenderer } from '@/components/portfolio/block-renderer';
-import { portfoliosApi } from '@/lib/api';
+import { portfoliosApi, publicApi } from '@/lib/api';
+import { useDebounce } from '@/lib/hooks/use-debounce';
 import { formatDate } from '@/lib/utils/format';
 
 type ReviewAction = 'approve' | 'reject';
@@ -37,26 +46,60 @@ export default function ModerationPage() {
   const [showReviewDialog, setShowReviewDialog] = useState(false);
   const [reviewAction, setReviewAction] = useState<ReviewAction>('approve');
   const [portfolioToReview, setPortfolioToReview] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [jurusanId, setJurusanId] = useState('all');
+  const [kelasId, setKelasId] = useState('all');
+  const searchQuery = useDebounce(searchInput.trim(), 300);
 
   const observerRef = useRef<IntersectionObserver | null>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+
+  const { data: jurusanData } = useQuery({
+    queryKey: ['jurusan'],
+    queryFn: () => publicApi.getJurusan(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: kelasData } = useQuery({
+    queryKey: ['kelas'],
+    queryFn: () => publicApi.getKelas(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const jurusanList = useMemo(() => jurusanData?.data || [], [jurusanData]);
+  const kelasList = useMemo(() => kelasData?.data || [], [kelasData]);
+
+  const filteredKelasList = useMemo(
+    () => (jurusanId === 'all' ? kelasList : kelasList.filter((kelas) => kelas.jurusan.id === jurusanId)),
+    [kelasList, jurusanId]
+  );
 
   const {
     data,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetching,
     isLoading,
   } = useInfiniteQuery({
-    queryKey: ['admin-moderation'],
+    queryKey: ['admin-moderation', searchQuery, jurusanId, kelasId],
     queryFn: ({ pageParam = 1 }) =>
-      adminPortfoliosApi.getPortfolios({ status: 'pending_review', page: pageParam, limit: 21, sort: 'created_at' }),
+      adminPortfoliosApi.getPortfolios({
+        status: 'pending_review',
+        page: pageParam,
+        limit: 21,
+        sort: 'created_at',
+        search: searchQuery || undefined,
+        jurusan_id: jurusanId === 'all' ? undefined : jurusanId,
+        kelas_id: kelasId === 'all' ? undefined : kelasId,
+      }),
     getNextPageParam: (lastPage) => {
       if (!lastPage.meta) return undefined;
       const { current_page, total_pages } = lastPage.meta;
       return current_page < total_pages ? current_page + 1 : undefined;
     },
     initialPageParam: 1,
+    placeholderData: keepPreviousData,
   });
 
   // Intersection observer for infinite scroll
@@ -131,6 +174,24 @@ export default function ModerationPage() {
   const debugMode = getDebugEmptyState();
   const displayPortfolios = debugMode ? [] : portfolios;
 
+  const hasActiveFilters = searchQuery !== '' || jurusanId !== 'all' || kelasId !== 'all';
+
+  const resetFilters = () => {
+    setSearchInput('');
+    setJurusanId('all');
+    setKelasId('all');
+  };
+
+  const handleJurusanChange = (value: string) => {
+    setJurusanId(value);
+    if (value !== 'all' && kelasId !== 'all') {
+      const selectedKelas = kelasList.find((kelas) => kelas.id === kelasId);
+      if (!selectedKelas || selectedKelas.jurusan.id !== value) {
+        setKelasId('all');
+      }
+    }
+  };
+
   const openReviewDialog = (id: string, action: ReviewAction) => {
     setPortfolioToReview(id);
     setReviewAction(action);
@@ -166,9 +227,9 @@ export default function ModerationPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-9 w-48" />
-          <Skeleton className="h-6 w-24" />
+        <Skeleton className="h-[76px] w-full rounded-xl" />
+        <div className="flex justify-center">
+          <Skeleton className="h-8 w-40 rounded-full" />
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {[...Array(6)].map((_, i) => (
@@ -181,14 +242,66 @@ export default function ModerationPage() {
 
   return (
     <div className="space-y-6">
+      {/* Filters */}
+      <Card className="p-4 shadow-sm md:sticky md:top-14 md:z-20">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Cari judul portfolio atau nama pemilik..."
+              aria-label="Cari portfolio atau nama pemilik"
+              className="pl-9"
+            />
+          </div>
+          <Select value={jurusanId} onValueChange={handleJurusanChange}>
+            <SelectTrigger className="w-full md:w-60" aria-label="Filter jurusan">
+              <SelectValue placeholder="Semua Jurusan" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Jurusan</SelectItem>
+              {jurusanList.map((jurusan) => (
+                <SelectItem key={jurusan.id} value={jurusan.id}>
+                  {jurusan.nama}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={kelasId} onValueChange={setKelasId}>
+            <SelectTrigger className="w-full md:w-44" aria-label="Filter kelas">
+              <SelectValue placeholder="Semua Kelas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Kelas</SelectItem>
+              {filteredKelasList.map((kelas) => (
+                <SelectItem key={kelas.id} value={kelas.id}>
+                  {kelas.nama}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {hasActiveFilters && (
+            <Button variant="ghost" size="sm" onClick={resetFilters} className="md:shrink-0">
+              <RotateCcw className="mr-2 h-4 w-4" />
+              Reset
+            </Button>
+          )}
+        </div>
+      </Card>
+
       {/* Header Badge - Centered */}
       <div className="flex justify-center">
         <Badge
           variant={totalPending > 0 ? 'default' : 'secondary'}
           className="gap-1.5 px-4 py-2 text-sm"
         >
-          <Clock className="h-4 w-4" />
-          {totalPending} menunggu review
+          {isFetching && !isFetchingNextPage ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Clock className="h-4 w-4" />
+          )}
+          {totalPending} {hasActiveFilters ? 'hasil filter' : 'menunggu review'}
         </Badge>
       </div>
 
@@ -196,21 +309,39 @@ export default function ModerationPage() {
 
       {/* Empty State */}
       {displayPortfolios.length === 0 ? (
-        <div className="flex items-center justify-center min-h-[60vh]">
-          <div className="flex flex-col items-center justify-center px-6">
-            <div className="rounded-full bg-green-500/10 p-4">
-              <Check className="h-10 w-10 text-green-600 dark:text-green-400" />
-            </div>
-            <h3 className="mt-6 text-xl font-semibold">Semua Portfolio Sudah Direview</h3>
-            <p className="mt-2 text-sm text-muted-foreground text-center max-w-md">
-              Tidak ada portfolio yang menunggu review saat ini. Portfolio baru yang disubmit oleh siswa akan muncul di sini untuk direview.
-            </p>
-            <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
-              <Clock className="h-4 w-4" />
-              <span>Cek kembali nanti untuk portfolio baru</span>
+        hasActiveFilters ? (
+          <div className="flex items-center justify-center min-h-[50vh]">
+            <div className="flex flex-col items-center justify-center px-6 text-center">
+              <div className="rounded-full bg-muted p-4">
+                <SearchX className="h-10 w-10 text-muted-foreground" />
+              </div>
+              <h3 className="mt-6 text-xl font-semibold">Tidak Ada Portfolio yang Cocok</h3>
+              <p className="mt-2 text-sm text-muted-foreground max-w-md">
+                Coba ubah kata kunci pencarian atau filter jurusan dan kelas.
+              </p>
+              <Button variant="outline" className="mt-6" onClick={resetFilters}>
+                <RotateCcw className="mr-2 h-4 w-4" />
+                Reset Filter
+              </Button>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center justify-center min-h-[60vh]">
+            <div className="flex flex-col items-center justify-center px-6">
+              <div className="rounded-full bg-green-500/10 p-4">
+                <Check className="h-10 w-10 text-green-600 dark:text-green-400" />
+              </div>
+              <h3 className="mt-6 text-xl font-semibold">Semua Portfolio Sudah Direview</h3>
+              <p className="mt-2 text-sm text-muted-foreground text-center max-w-md">
+                Tidak ada portfolio yang menunggu review saat ini. Portfolio baru yang disubmit oleh siswa akan muncul di sini untuk direview.
+              </p>
+              <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
+                <Clock className="h-4 w-4" />
+                <span>Cek kembali nanti untuk portfolio baru</span>
+              </div>
+            </div>
+          </div>
+        )
       ) : (
         <>
           {/* Portfolio Grid - same as portfolios page */}
@@ -283,6 +414,11 @@ export default function ModerationPage() {
                             Posted on {portfolio.created_at ? formatDate(portfolio.created_at) : 'N/A'}
                           </span>
                         </div>
+                        {portfolio.user.kelas_nama && (
+                          <Badge variant="outline" className="ml-auto shrink-0 text-[10px] font-normal">
+                            {portfolio.user.kelas_nama}
+                          </Badge>
+                        )}
                       </div>
                     )}
 

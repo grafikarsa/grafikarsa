@@ -366,15 +366,17 @@ func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusa
 }
 
 // Admin Portfolios
-func (r *AdminRepository) ListPortfolios(search string, status *string, userID, jurusanID *uuid.UUID, sort string, page, limit int) ([]domain.Portfolio, int64, error) {
+func (r *AdminRepository) ListPortfolios(search string, status *string, userID, jurusanID, kelasID *uuid.UUID, sort string, page, limit int) ([]domain.Portfolio, int64, error) {
 	var portfolios []domain.Portfolio
 	var total int64
 
 	query := r.db.Model(&domain.Portfolio{}).Where("portfolios.deleted_at IS NULL")
 
 	if search != "" {
-		query = query.Joins("JOIN users ON portfolios.user_id = users.id").
-			Where("portfolios.judul ILIKE ? OR users.nama ILIKE ?", "%"+search+"%", "%"+search+"%")
+		query = query.Where(
+			"(portfolios.judul ILIKE ? OR EXISTS (SELECT 1 FROM users su WHERE su.id = portfolios.user_id AND su.nama ILIKE ?))",
+			"%"+search+"%", "%"+search+"%",
+		)
 	}
 	if status != nil {
 		query = query.Where("portfolios.status = ?", *status)
@@ -383,18 +385,25 @@ func (r *AdminRepository) ListPortfolios(search string, status *string, userID, 
 		query = query.Where("portfolios.user_id = ?", *userID)
 	}
 	if jurusanID != nil {
-		query = query.Joins("JOIN users u ON portfolios.user_id = u.id").
-			Joins("JOIN kelas k ON u.kelas_id = k.id").
-			Where("k.jurusan_id = ?", *jurusanID)
+		query = query.Where(
+			"EXISTS (SELECT 1 FROM users uj JOIN kelas k ON uj.kelas_id = k.id WHERE uj.id = portfolios.user_id AND k.jurusan_id = ? AND k.deleted_at IS NULL)",
+			*jurusanID,
+		)
+	}
+	if kelasID != nil {
+		query = query.Where(
+			"EXISTS (SELECT 1 FROM users uk WHERE uk.id = portfolios.user_id AND uk.kelas_id = ?)",
+			*kelasID,
+		)
 	}
 
 	query.Count(&total)
 
-	orderClause := "created_at DESC"
+	orderClause := "portfolios.created_at DESC"
 	if sort == "created_at" {
-		orderClause = "created_at ASC"
+		orderClause = "portfolios.created_at ASC"
 	} else if sort == "-created_at" {
-		orderClause = "created_at DESC"
+		orderClause = "portfolios.created_at DESC"
 	}
 
 	offset := (page - 1) * limit
@@ -406,9 +415,9 @@ func (r *AdminRepository) ListPortfolios(search string, status *string, userID, 
 	return portfolios, total, err
 }
 
-func (r *AdminRepository) ListPendingPortfolios(search string, jurusanID *uuid.UUID, sort string, page, limit int) ([]domain.Portfolio, int64, error) {
+func (r *AdminRepository) ListPendingPortfolios(search string, jurusanID, kelasID *uuid.UUID, sort string, page, limit int) ([]domain.Portfolio, int64, error) {
 	status := "pending_review"
-	return r.ListPortfolios(search, &status, nil, jurusanID, sort, page, limit)
+	return r.ListPortfolios(search, &status, nil, jurusanID, kelasID, sort, page, limit)
 }
 
 // Dashboard Stats
