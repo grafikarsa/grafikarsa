@@ -73,6 +73,7 @@ import { adminUsersApi, adminClassesApi, uploadsApi, adminSpecialRolesApi } from
 import { publicApi } from '@/lib/api';
 import { User, UserRole, SpecialRole, generateBgColor } from '@/lib/types';
 import { useDebounce } from '@/lib/hooks/use-debounce';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 import { formatDate } from '@/lib/utils/format';
 import { SocialChip } from '@/components/user/social-chip';
 
@@ -104,8 +105,23 @@ const roleIcons: Record<string, React.ReactNode> = {
   teacher: <BarChart3 className="h-3 w-3" />,
 };
 
+function getApiErrorMessage(error: unknown, fallback: string): string {
+  const err = error as { response?: { data?: { error?: { message?: string } } } };
+  return err.response?.data?.error?.message || fallback;
+}
+
+function AdminScopeBadge({ scope }: { scope: NonNullable<User['admin_scope']> }) {
+  return (
+    <Badge variant="outline" className="gap-1 text-[10px]" title={scope.nama}>
+      <Shield className="h-2.5 w-2.5" />
+      Admin Jurusan {scope.kode ? scope.kode.toUpperCase() : scope.nama}
+    </Badge>
+  );
+}
+
 export default function AdminUsersPage() {
   const queryClient = useQueryClient();
+  const { isScoped, scope } = useAdminScope();
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -121,19 +137,27 @@ export default function AdminUsersPage() {
   });
 
   const { data: kelasData } = useQuery({
-    queryKey: ['kelas-filter-options'],
-    queryFn: () => publicApi.getKelas(),
+    queryKey: ['kelas-filter-options', isScoped ? scope?.id ?? 'scoped' : 'all'],
+    queryFn: () =>
+      publicApi.getKelas(isScoped && scope ? { jurusan_id: scope.id } : undefined),
     staleTime: 5 * 60 * 1000,
   });
 
   const jurusanList = useMemo(() => jurusanData?.data || [], [jurusanData]);
-  const kelasList = useMemo(() => kelasData?.data || [], [kelasData]);
+  const kelasList = useMemo(() => {
+    const list = kelasData?.data || [];
+    // Defensive client-side filter for dropdown options only (not security).
+    return isScoped && scope ? list.filter((kelas) => kelas.jurusan.id === scope.id) : list;
+  }, [kelasData, isScoped, scope]);
+
+  const effectiveJurusanFilter = isScoped && scope ? scope.id : jurusanFilter;
+
   const filteredKelasList = useMemo(
     () =>
-      jurusanFilter === 'all'
+      effectiveJurusanFilter === 'all'
         ? kelasList
-        : kelasList.filter((kelas) => kelas.jurusan.id === jurusanFilter),
-    [kelasList, jurusanFilter]
+        : kelasList.filter((kelas) => kelas.jurusan.id === effectiveJurusanFilter),
+    [kelasList, effectiveJurusanFilter]
   );
 
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
@@ -156,13 +180,13 @@ export default function AdminUsersPage() {
 
   // Fetch users
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-users', searchQuery, roleFilter, statusFilter, jurusanFilter, kelasFilter, page],
+    queryKey: ['admin-users', searchQuery, isScoped ? 'scoped' : roleFilter, statusFilter, effectiveJurusanFilter, kelasFilter, page],
     queryFn: () =>
       adminUsersApi.getUsers({
         search: searchQuery || undefined,
-        role: roleFilter === 'all' ? undefined : roleFilter,
+        role: isScoped || roleFilter === 'all' ? undefined : roleFilter,
         is_active: statusFilter === 'all' ? undefined : statusFilter === 'active',
-        jurusan_id: jurusanFilter === 'all' ? undefined : jurusanFilter,
+        jurusan_id: effectiveJurusanFilter === 'all' ? undefined : effectiveJurusanFilter,
         kelas_id: kelasFilter === 'all' ? undefined : kelasFilter,
         page,
         limit: 15,
@@ -207,7 +231,7 @@ export default function AdminUsersPage() {
     searchQuery !== '' ||
     roleFilter !== 'all' ||
     statusFilter !== 'all' ||
-    jurusanFilter !== 'all' ||
+    effectiveJurusanFilter !== 'all' ||
     kelasFilter !== 'all';
 
   const handleViewDetail = (user: User) => {
@@ -265,24 +289,26 @@ export default function AdminUsersPage() {
               className="pl-9"
             />
           </div>
-          <Select
-            value={roleFilter}
-            onValueChange={(v) => {
-              setRoleFilter(v);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger className="w-36">
-              <SelectValue placeholder="Filter role" />
-            </SelectTrigger>
-            <SelectContent>
-              {roleOptions.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {!isScoped && (
+            <Select
+              value={roleFilter}
+              onValueChange={(v) => {
+                setRoleFilter(v);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-36">
+                <SelectValue placeholder="Filter role" />
+              </SelectTrigger>
+              <SelectContent>
+                {roleOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Select
             value={statusFilter}
             onValueChange={(v) => {
@@ -302,23 +328,28 @@ export default function AdminUsersPage() {
             </SelectContent>
           </Select>
           <Select
-            value={jurusanFilter}
+            value={effectiveJurusanFilter}
             onValueChange={(v) => {
               setJurusanFilter(v);
               setKelasFilter('all');
               setPage(1);
             }}
+            disabled={isScoped}
           >
-            <SelectTrigger className="w-56" aria-label="Filter jurusan">
+            <SelectTrigger className={isScoped ? 'w-72' : 'w-56'} aria-label="Filter jurusan">
               <SelectValue placeholder="Filter jurusan" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Semua Jurusan</SelectItem>
-              {jurusanList.map((jurusan) => (
-                <SelectItem key={jurusan.id} value={jurusan.id}>
-                  {jurusan.nama}
-                </SelectItem>
-              ))}
+              {!isScoped && <SelectItem value="all">Semua Jurusan</SelectItem>}
+              {isScoped && scope ? (
+                <SelectItem value={scope.id}>{scope.nama}</SelectItem>
+              ) : (
+                jurusanList.map((jurusan) => (
+                  <SelectItem key={jurusan.id} value={jurusan.id}>
+                    {jurusan.nama}
+                  </SelectItem>
+                ))
+              )}
             </SelectContent>
           </Select>
           <Select
@@ -415,6 +446,11 @@ export default function AdminUsersPage() {
                               @{user.username}
                               {user.email && ` · ${user.email}`}
                             </p>
+                            {user.admin_scope && (
+                              <div className="mt-1">
+                                <AdminScopeBadge scope={user.admin_scope} />
+                              </div>
+                            )}
                           </div>
                         </div>
                       </TableCell>
@@ -652,6 +688,7 @@ function UserDetailModal({
                     {roleIcons[detail.role]}
                     {detail.role === 'student' ? 'Siswa' : detail.role === 'alumni' ? 'Alumni' : detail.role === 'teacher' ? 'Guru' : 'Admin'}
                   </Badge>
+                  {detail.admin_scope && <AdminScopeBadge scope={detail.admin_scope} />}
                   <Badge
                     className={detail.is_active ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : ''}
                     variant={detail.is_active ? 'default' : 'destructive'}
@@ -700,6 +737,21 @@ function UserDetailModal({
                     <div>
                       <p className="text-xs text-muted-foreground">Jurusan</p>
                       <p className="text-sm font-medium">{detail.jurusan.nama}</p>
+                    </div>
+                  </div>
+                )}
+
+                {detail.admin_scope && (
+                  <div className="flex items-center gap-3 rounded-lg border p-3">
+                    <div className="rounded-full bg-muted p-2">
+                      <Shield className="h-4 w-4 text-muted-foreground" />
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Cakupan Admin Jurusan</p>
+                      <p className="text-sm font-medium">
+                        {detail.admin_scope.nama}
+                        {detail.admin_scope.kode ? ` (${detail.admin_scope.kode.toUpperCase()})` : ''}
+                      </p>
                     </div>
                   </div>
                 )}
@@ -821,6 +873,7 @@ function UserFormModal({
   onSuccess: () => void;
 }) {
   const isEdit = !!user;
+  const { isScoped, scope } = useAdminScope();
   const [formData, setFormData] = useState({
     nama: '',
     username: '',
@@ -850,7 +903,7 @@ function UserFormModal({
   const { data: specialRolesData } = useQuery({
     queryKey: ['admin-special-roles-active'],
     queryFn: () => adminSpecialRolesApi.getActiveSpecialRoles(),
-    enabled: open,
+    enabled: open && !isScoped,
   });
 
   const specialRoles = specialRolesData?.data || [];
@@ -859,7 +912,7 @@ function UserFormModal({
   const { data: userSpecialRolesData } = useQuery({
     queryKey: ['admin-user-special-roles', user?.id],
     queryFn: () => adminSpecialRolesApi.getUserSpecialRoles(user!.id),
-    enabled: open && isEdit && !!user?.id,
+    enabled: open && isEdit && !!user?.id && !isScoped,
   });
 
   // Check username availability
@@ -915,7 +968,13 @@ function UserFormModal({
     enabled: open,
   });
 
-  const classes = classesData?.data || [];
+  const classes = useMemo(() => {
+    const list = classesData?.data || [];
+    // Scoped admins may only pick classes from their own major (UI helper only).
+    return isScoped && scope
+      ? list.filter((kelas) => (kelas.jurusan?.id ?? kelas.jurusan_id) === scope.id)
+      : list;
+  }, [classesData, isScoped, scope]);
 
   // Reset form when modal opens/closes or user changes
   useEffect(() => {
@@ -1042,6 +1101,12 @@ function UserFormModal({
       toast.error('Email sudah digunakan');
       return;
     }
+
+    // Scoped admins can only create students in their own major.
+    if (isScoped && !formData.kelas_id) {
+      toast.error('Kelas wajib dipilih untuk siswa di jurusan Anda');
+      return;
+    }
     
     setIsSubmitting(true);
 
@@ -1049,7 +1114,7 @@ function UserFormModal({
       if (isEdit && user) {
         const updateData: Record<string, unknown> = {
           nama: formData.nama,
-          role: formData.role,
+          role: isScoped ? undefined : formData.role,
           nisn: formData.role === 'student' || formData.role === 'alumni' ? (formData.nisn || null) : null,
           nis: formData.role === 'student' || formData.role === 'alumni' ? (formData.nis || null) : null,
           nip: formData.role === 'teacher' ? (formData.nip || null) : null,
@@ -1074,8 +1139,10 @@ function UserFormModal({
           await adminUsersApi.resetPassword(user.id, formData.password);
         }
         
-        // Update special roles
-        await adminSpecialRolesApi.updateUserSpecialRoles(user.id, { special_role_ids: selectedSpecialRoles });
+        // Update special roles (global admins only)
+        if (!isScoped) {
+          await adminSpecialRolesApi.updateUserSpecialRoles(user.id, { special_role_ids: selectedSpecialRoles });
+        }
         
         toast.success('User berhasil diperbarui');
       } else {
@@ -1084,7 +1151,7 @@ function UserFormModal({
           username: formData.username,
           email: formData.email,
           password: formData.password,
-          role: formData.role,
+          role: isScoped ? 'student' : formData.role,
           nisn: formData.role === 'student' || formData.role === 'alumni' ? (formData.nisn || undefined) : undefined,
           nis: formData.role === 'student' || formData.role === 'alumni' ? (formData.nis || undefined) : undefined,
           nip: formData.role === 'teacher' ? (formData.nip || undefined) : undefined,
@@ -1098,8 +1165,7 @@ function UserFormModal({
       onSuccess();
       onOpenChange(false);
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: { message?: string } } } };
-      toast.error(err.response?.data?.error?.message || (isEdit ? 'Gagal memperbarui user' : 'Gagal membuat user'));
+      toast.error(getApiErrorMessage(error, isEdit ? 'Gagal memperbarui user' : 'Gagal membuat user'));
     } finally {
       setIsSubmitting(false);
     }
@@ -1230,36 +1296,40 @@ function UserFormModal({
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={`grid gap-4 ${isScoped ? '' : 'sm:grid-cols-2'}`}>
+            {!isScoped && (
+              <div className="space-y-2">
+                <Label htmlFor="role">Role *</Label>
+                <Select
+                  value={formData.role}
+                  onValueChange={(v) => setFormData({ ...formData, role: v as UserRole })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="student">Siswa</SelectItem>
+                    <SelectItem value="alumni">Alumni</SelectItem>
+                    <SelectItem value="admin">Admin</SelectItem>
+                    <SelectItem value="teacher">Guru</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-2">
-              <Label htmlFor="role">Role *</Label>
-              <Select
-                value={formData.role}
-                onValueChange={(v) => setFormData({ ...formData, role: v as UserRole })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="student">Siswa</SelectItem>
-                  <SelectItem value="alumni">Alumni</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
-                  <SelectItem value="teacher">Guru</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="kelas">Kelas</Label>
+              <Label htmlFor="kelas">
+                Kelas {isScoped && <span className="text-destructive">*</span>}
+              </Label>
               <Select
                 value={formData.role === 'alumni' || formData.role === 'teacher' ? 'none' : (formData.kelas_id || 'none')}
                 onValueChange={(v) => setFormData({ ...formData, kelas_id: v === 'none' ? '' : v })}
-                disabled={formData.role === 'alumni' || formData.role === 'teacher'}
+                disabled={!isScoped && (formData.role === 'alumni' || formData.role === 'teacher')}
               >
-                <SelectTrigger className={formData.role === 'alumni' || formData.role === 'teacher' ? 'bg-muted' : ''}>
+                <SelectTrigger className={`${isScoped ? 'w-full' : ''} ${!isScoped && (formData.role === 'alumni' || formData.role === 'teacher') ? 'bg-muted' : ''}`}>
                   <SelectValue placeholder="Pilih kelas" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Tidak ada</SelectItem>
+                  {!isScoped && <SelectItem value="none">Tidak ada</SelectItem>}
                   {classes.map((kelas) => (
                     <SelectItem key={kelas.id} value={kelas.id}>
                       {kelas.nama}
@@ -1267,10 +1337,15 @@ function UserFormModal({
                   ))}
                 </SelectContent>
               </Select>
-              {formData.role === 'alumni' && (
+              {isScoped && (
+                <p className="text-xs text-muted-foreground">
+                  Hanya kelas di jurusan {scope?.nama ?? 'Anda'} yang tersedia
+                </p>
+              )}
+              {!isScoped && formData.role === 'alumni' && (
                 <p className="text-xs text-muted-foreground">Alumni tidak memiliki kelas aktif</p>
               )}
-              {formData.role === 'teacher' && (
+              {!isScoped && formData.role === 'teacher' && (
                 <p className="text-xs text-muted-foreground">Guru tidak memiliki kelas aktif</p>
               )}
             </div>
@@ -1342,8 +1417,8 @@ function UserFormModal({
             )}
           </div>
 
-          {/* Special Roles (only for edit mode and non-admin users) */}
-          {isEdit && formData.role !== 'admin' && specialRoles.length > 0 && (
+          {/* Special Roles (only for edit mode, global admins, and non-admin users) */}
+          {isEdit && !isScoped && formData.role !== 'admin' && specialRoles.length > 0 && (
             <div className="space-y-3 rounded-lg border p-4">
               <div>
                 <h4 className="text-sm font-medium">Special Roles</h4>
@@ -1388,6 +1463,16 @@ function UserFormModal({
                 </p>
               )}
             </div>
+          )}
+
+          {/* Admin Jurusan scope (global admins only) */}
+          {isEdit && !isScoped && user && formData.role !== 'admin' && (
+            <AdminScopeField
+              key={`${user.id}-${user.admin_scope?.id ?? 'none'}`}
+              userId={user.id}
+              currentScopeId={user.admin_scope?.id ?? null}
+              onSaved={onSuccess}
+            />
           )}
 
           {/* Avatar & Banner Upload */}
@@ -1517,7 +1602,7 @@ function UserFormModal({
             </Button>
             <Button 
               type="submit" 
-              disabled={isSubmitting || usernameStatus === 'checking' || usernameStatus === 'taken' || emailStatus === 'checking' || emailStatus === 'taken' || uploadingAvatar || uploadingBanner}
+              disabled={isSubmitting || usernameStatus === 'checking' || usernameStatus === 'taken' || emailStatus === 'checking' || emailStatus === 'taken' || uploadingAvatar || uploadingBanner || (isScoped && !isEdit && !formData.kelas_id)}
             >
               {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isEdit ? 'Simpan Perubahan' : 'Buat User'}
@@ -1528,3 +1613,76 @@ function UserFormModal({
     </Dialog>
   );
 }
+
+// Admin Jurusan scope field for global admins editing a non-admin user
+function AdminScopeField({
+  userId,
+  currentScopeId,
+  onSaved,
+}: {
+  userId: string;
+  currentScopeId: string | null;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(currentScopeId ?? 'none');
+  const [savedValue, setSavedValue] = useState(currentScopeId ?? 'none');
+
+  const { data: jurusanData } = useQuery({
+    queryKey: ['jurusan-filter-options'],
+    queryFn: () => publicApi.getJurusan(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const jurusanList = jurusanData?.data || [];
+
+  const mutation = useMutation({
+    mutationFn: (jurusanId: string | null) => adminUsersApi.setAdminScope(userId, jurusanId),
+    onSuccess: () => {
+      setSavedValue(value);
+      toast.success('Cakupan Admin Jurusan berhasil disimpan');
+      onSaved();
+    },
+    onError: (error: unknown) => {
+      toast.error(getApiErrorMessage(error, 'Gagal menyimpan cakupan admin jurusan'));
+    },
+  });
+
+  return (
+    <div className="space-y-3 rounded-lg border p-4">
+      <div>
+        <h4 className="text-sm font-medium">Cakupan Admin Jurusan</h4>
+        <p className="text-xs text-muted-foreground">
+          Batasi akses admin user ini ke satu jurusan. Pilih &quot;Tidak ada&quot; untuk akses global.
+        </p>
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Select value={value} onValueChange={setValue}>
+          <SelectTrigger className="sm:flex-1" aria-label="Cakupan Admin Jurusan">
+            <SelectValue placeholder="Pilih cakupan" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Tidak ada (global)</SelectItem>
+            {jurusanList.map((jurusan) => (
+              <SelectItem key={jurusan.id} value={jurusan.id}>
+                {jurusan.nama} ({jurusan.kode.toUpperCase()})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => mutation.mutate(value === 'none' ? null : value)}
+          disabled={mutation.isPending || value === savedValue}
+        >
+          {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          Simpan Cakupan
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Cakupan hanya berlaku untuk user non-admin yang memiliki special role aktif.
+      </p>
+    </div>
+  );
+}
+
