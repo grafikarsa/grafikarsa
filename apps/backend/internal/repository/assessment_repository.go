@@ -162,21 +162,27 @@ type AssessmentStats struct {
 	Pending        int64 `json:"pending"`
 }
 
-func (r *AssessmentRepository) GetAssessmentStats() (*AssessmentStats, error) {
+func (r *AssessmentRepository) GetAssessmentStats(scope *uuid.UUID) (*AssessmentStats, error) {
 	var stats AssessmentStats
 
 	// Count total published portfolios
-	if err := r.db.Model(&domain.Portfolio{}).
-		Where("status = ? AND deleted_at IS NULL", domain.StatusPublished).
-		Count(&stats.TotalPublished).Error; err != nil {
+	publishedQuery := r.db.Model(&domain.Portfolio{}).
+		Where("status = ? AND deleted_at IS NULL", domain.StatusPublished)
+	if scope != nil {
+		publishedQuery = publishedQuery.Scopes(ScopePortfoliosToJurusan(*scope))
+	}
+	if err := publishedQuery.Count(&stats.TotalPublished).Error; err != nil {
 		return nil, err
 	}
 
 	// Count assessed portfolios
-	if err := r.db.Model(&domain.Portfolio{}).
+	assessedQuery := r.db.Model(&domain.Portfolio{}).
 		Where("status = ? AND deleted_at IS NULL", domain.StatusPublished).
-		Where("EXISTS (SELECT 1 FROM portfolio_assessments pa WHERE pa.portfolio_id = portfolios.id)").
-		Count(&stats.Assessed).Error; err != nil {
+		Where("EXISTS (SELECT 1 FROM portfolio_assessments pa WHERE pa.portfolio_id = portfolios.id)")
+	if scope != nil {
+		assessedQuery = assessedQuery.Scopes(ScopePortfoliosToJurusan(*scope))
+	}
+	if err := assessedQuery.Count(&stats.Assessed).Error; err != nil {
 		return nil, err
 	}
 
@@ -194,12 +200,15 @@ type PortfolioWithAssessment struct {
 	Assessment *domain.PortfolioAssessment
 }
 
-func (r *AssessmentRepository) ListPublishedPortfolios(filter string, search string, page, limit int) ([]PortfolioWithAssessment, int64, error) {
+func (r *AssessmentRepository) ListPublishedPortfolios(filter string, search string, page, limit int, scope *uuid.UUID) ([]PortfolioWithAssessment, int64, error) {
 	var results []PortfolioWithAssessment
 	var total int64
 
 	query := r.db.Model(&domain.Portfolio{}).
 		Where("portfolios.status = ? AND portfolios.deleted_at IS NULL", domain.StatusPublished)
+	if scope != nil {
+		query = query.Scopes(ScopePortfoliosToJurusan(*scope))
+	}
 
 	// Filter: pending (no assessment), assessed (has assessment), all
 	switch filter {

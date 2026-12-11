@@ -198,6 +198,7 @@ type ModeratePortfolioRequest struct {
 type AdminUpdatePortfolioRequest struct {
 	Judul  *string     `json:"judul,omitempty"`
 	Status *string     `json:"status,omitempty"`
+	UserID *uuid.UUID  `json:"user_id,omitempty"`
 	TagIDs []uuid.UUID `json:"tag_ids,omitempty"`
 }
 

@@ -375,11 +375,14 @@ func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusa
 }
 
 // Admin Portfolios
-func (r *AdminRepository) ListPortfolios(search string, status *string, userID, jurusanID, kelasID *uuid.UUID, sort string, page, limit int) ([]domain.Portfolio, int64, error) {
+func (r *AdminRepository) ListPortfolios(search string, status *string, userID, jurusanID, kelasID *uuid.UUID, sort string, page, limit int, scope *uuid.UUID) ([]domain.Portfolio, int64, error) {
 	var portfolios []domain.Portfolio
 	var total int64
 
 	query := r.db.Model(&domain.Portfolio{}).Where("portfolios.deleted_at IS NULL")
+	if scope != nil {
+		query = query.Scopes(ScopePortfoliosToJurusan(*scope))
+	}
 
 	if search != "" {
 		query = query.Where(
@@ -424,9 +427,9 @@ func (r *AdminRepository) ListPortfolios(search string, status *string, userID, 
 	return portfolios, total, err
 }
 
-func (r *AdminRepository) ListPendingPortfolios(search string, jurusanID, kelasID *uuid.UUID, sort string, page, limit int) ([]domain.Portfolio, int64, error) {
+func (r *AdminRepository) ListPendingPortfolios(search string, jurusanID, kelasID *uuid.UUID, sort string, page, limit int, scope *uuid.UUID) ([]domain.Portfolio, int64, error) {
 	status := "pending_review"
-	return r.ListPortfolios(search, &status, nil, jurusanID, kelasID, sort, page, limit)
+	return r.ListPortfolios(search, &status, nil, jurusanID, kelasID, sort, page, limit, scope)
 }
 
 // Dashboard Stats

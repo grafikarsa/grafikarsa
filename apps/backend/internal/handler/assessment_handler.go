@@ -12,12 +12,14 @@ import (
 type AssessmentHandler struct {
 	assessmentRepo *repository.AssessmentRepository
 	portfolioRepo  *repository.PortfolioRepository
+	adminRepo      *repository.AdminRepository
 }
 
-func NewAssessmentHandler(assessmentRepo *repository.AssessmentRepository, portfolioRepo *repository.PortfolioRepository) *AssessmentHandler {
+func NewAssessmentHandler(assessmentRepo *repository.AssessmentRepository, portfolioRepo *repository.PortfolioRepository, adminRepo *repository.AdminRepository) *AssessmentHandler {
 	return &AssessmentHandler{
 		assessmentRepo: assessmentRepo,
 		portfolioRepo:  portfolioRepo,
+		adminRepo:      adminRepo,
 	}
 }
 
@@ -27,7 +29,7 @@ func NewAssessmentHandler(assessmentRepo *repository.AssessmentRepository, portf
 
 // GetAssessmentStats - GET /admin/assessments/stats
 func (h *AssessmentHandler) GetAssessmentStats(c *fiber.Ctx) error {
-	stats, err := h.assessmentRepo.GetAssessmentStats()
+	stats, err := h.assessmentRepo.GetAssessmentStats(middleware.GetAdminScope(c))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
 			"FETCH_FAILED", "Gagal mengambil statistik penilaian",
@@ -196,7 +198,7 @@ func (h *AssessmentHandler) ListPortfoliosForAssessment(c *fiber.Ctx) error {
 		limit = 20
 	}
 
-	portfolios, total, err := h.assessmentRepo.ListPublishedPortfolios(filter, search, page, limit)
+	portfolios, total, err := h.assessmentRepo.ListPublishedPortfolios(filter, search, page, limit, middleware.GetAdminScope(c))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
 			"FETCH_FAILED", "Gagal mengambil data portfolio",
@@ -258,6 +260,14 @@ func (h *AssessmentHandler) GetAssessment(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("INVALID_ID", "Portfolio ID tidak valid"))
 	}
 
+	inScope, err := h.adminRepo.PortfolioInScope(portfolioID, middleware.GetAdminScope(c))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
+	}
+
 	// Check portfolio exists and is published
 	portfolio, err := h.portfolioRepo.FindByID(portfolioID)
 	if err != nil {
@@ -297,6 +307,14 @@ func (h *AssessmentHandler) CreateOrUpdateAssessment(c *fiber.Ctx) error {
 	portfolioID, err := uuid.Parse(c.Params("portfolio_id"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("INVALID_ID", "Portfolio ID tidak valid"))
+	}
+
+	inScope, err := h.adminRepo.PortfolioInScope(portfolioID, middleware.GetAdminScope(c))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
 	}
 
 	// Check portfolio exists and is published
@@ -356,6 +374,10 @@ func (h *AssessmentHandler) CreateOrUpdateAssessment(c *fiber.Ctx) error {
 
 		// Reload assessment
 		assessment, _ := h.assessmentRepo.FindAssessmentByPortfolioID(portfolioID)
+		targetID := existingAssessment.ID
+		recordAdminAudit(c, h.adminRepo, "assessment.upsert", "portfolio_assessment", &targetID, domain.JSONB{
+			"portfolio_id": portfolioID.String(),
+		})
 		return c.JSON(dto.SuccessResponse(h.toAssessmentResponse(assessment), "Penilaian berhasil diupdate"))
 	}
 
@@ -387,7 +409,11 @@ func (h *AssessmentHandler) CreateOrUpdateAssessment(c *fiber.Ctx) error {
 	}
 
 	// Reload assessment with scores
+	createdAssessmentID := assessment.ID
 	assessment, _ = h.assessmentRepo.FindAssessmentByPortfolioID(portfolioID)
+	recordAdminAudit(c, h.adminRepo, "assessment.upsert", "portfolio_assessment", &createdAssessmentID, domain.JSONB{
+		"portfolio_id": portfolioID.String(),
+	})
 
 	return c.Status(fiber.StatusCreated).JSON(dto.SuccessResponse(h.toAssessmentResponse(assessment), "Penilaian berhasil disimpan"))
 }
@@ -399,6 +425,14 @@ func (h *AssessmentHandler) DeleteAssessment(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("INVALID_ID", "Portfolio ID tidak valid"))
 	}
 
+	inScope, err := h.adminRepo.PortfolioInScope(portfolioID, middleware.GetAdminScope(c))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
+	}
+
 	assessment, err := h.assessmentRepo.FindAssessmentByPortfolioID(portfolioID)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("NOT_FOUND", "Penilaian tidak ditemukan"))
@@ -407,6 +441,11 @@ func (h *AssessmentHandler) DeleteAssessment(c *fiber.Ctx) error {
 	if err := h.assessmentRepo.DeleteAssessment(assessment.ID); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("DELETE_FAILED", "Gagal menghapus penilaian"))
 	}
+
+	targetID := assessment.ID
+	recordAdminAudit(c, h.adminRepo, "assessment.delete", "portfolio_assessment", &targetID, domain.JSONB{
+		"portfolio_id": portfolioID.String(),
+	})
 
 	return c.JSON(dto.SuccessResponse(nil, "Penilaian berhasil dihapus"))
 }

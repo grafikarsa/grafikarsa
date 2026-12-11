@@ -33,6 +33,42 @@ func NewPortfolioHandler(portfolioRepo *repository.PortfolioRepository, userRepo
 	}
 }
 
+// canModeratePortfolio reports whether the moderation capability grants the
+// current user access to this portfolio. A scoped special role may only
+// moderate portfolios inside their major. The second return value reports an
+// out-of-scope denial, rendered as 404 so existence is not revealed.
+func (h *PortfolioHandler) canModeratePortfolio(c *fiber.Ctx, portfolio *domain.Portfolio) (bool, bool) {
+	currentUserID := middleware.GetUserID(c)
+	if currentUserID == nil {
+		return false, false
+	}
+
+	hasCapability := middleware.HasCapability(c, "moderation")
+	if !hasCapability {
+		ok, err := h.adminRepo.HasCapability(*currentUserID, "moderation")
+		if err != nil || !ok {
+			return false, false
+		}
+	}
+
+	scope, err := middleware.ResolveAdminScope(c, h.adminRepo)
+	if err != nil {
+		return false, false
+	}
+	if scope == nil {
+		return true, false
+	}
+
+	inScope, err := h.adminRepo.PortfolioInJurusan(portfolio.ID, *scope)
+	if err != nil {
+		return false, false
+	}
+	if !inScope {
+		return false, true
+	}
+	return true, false
+}
+
 func (h *PortfolioHandler) List(c *fiber.Ctx) error {
 	search := c.Query("search")
 	sort := c.Query("sort", "-published_at")
@@ -154,14 +190,16 @@ func (h *PortfolioHandler) GetBySlug(c *fiber.Ctx) error {
 	if portfolio.Status != domain.StatusPublished {
 		isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
 		isAdmin := middleware.GetUserRole(c) == "admin"
-		hasModerationCapability := middleware.HasCapability(c, "moderation")
-		if !hasModerationCapability && !isAdmin && currentUserID != nil {
-			hasModerationCapability, _ = h.adminRepo.HasCapability(*currentUserID, "moderation")
-		}
-		if !isOwner && !isAdmin && !hasModerationCapability {
-			return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse(
-				"PORTFOLIO_NOT_FOUND", "Portfolio tidak ditemukan",
-			))
+		if !isOwner && !isAdmin {
+			hasModerationCapability, outOfScope := h.canModeratePortfolio(c, portfolio)
+			if outOfScope {
+				return middleware.OutOfScope(c)
+			}
+			if !hasModerationCapability {
+				return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse(
+					"PORTFOLIO_NOT_FOUND", "Portfolio tidak ditemukan",
+				))
+			}
 		}
 	}
 
@@ -198,15 +236,16 @@ func (h *PortfolioHandler) GetByID(c *fiber.Ctx) error {
 	// Check access
 	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
 	isAdmin := middleware.GetUserRole(c) == "admin"
-	hasModerationCapability := middleware.HasCapability(c, "moderation")
-	if !hasModerationCapability && !isAdmin && currentUserID != nil {
-		// Fallback: check from DB (capabilities may not be populated in context on non-admin routes)
-		hasModerationCapability, _ = h.adminRepo.HasCapability(*currentUserID, "moderation")
-	}
-	if !isOwner && !isAdmin && !hasModerationCapability {
-		return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
-			"FORBIDDEN", "Anda tidak memiliki akses ke portfolio ini",
-		))
+	if !isOwner && !isAdmin {
+		hasModerationCapability, outOfScope := h.canModeratePortfolio(c, portfolio)
+		if outOfScope {
+			return middleware.OutOfScope(c)
+		}
+		if !hasModerationCapability {
+			return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
+				"FORBIDDEN", "Anda tidak memiliki akses ke portfolio ini",
+			))
+		}
 	}
 
 	return c.JSON(dto.SuccessResponse(h.toPortfolioDetailDTO(portfolio, currentUserID), ""))
@@ -292,10 +331,39 @@ func (h *PortfolioHandler) Create(c *fiber.Ctx) error {
 	ownerID := *currentUserID
 	status := domain.StatusDraft
 
-	// Admin can assign portfolio to another user and it's auto-published
-	if isAdmin && req.UserID != nil {
-		ownerID = *req.UserID
-		status = domain.StatusPublished
+	// An admin, or a holder of the "portfolios" capability, can assign a
+	// portfolio to another user and it is auto-published. A scoped holder
+	// (Admin Jurusan) may only assign it to a student in their own major.
+	if req.UserID != nil && *req.UserID != *currentUserID {
+		canAssign := isAdmin || middleware.HasCapability(c, "portfolios")
+		if !canAssign {
+			// Capabilities are not loaded in context on non-admin routes.
+			ok, err := h.adminRepo.HasCapability(*currentUserID, "portfolios")
+			canAssign = err == nil && ok
+		}
+		if canAssign && !isAdmin {
+			scope, err := middleware.ResolveAdminScope(c, h.adminRepo)
+			if err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
+					"INTERNAL_ERROR", "Gagal memeriksa cakupan akses",
+				))
+			}
+			inScope, err := h.adminRepo.UserInScope(*req.UserID, scope)
+			if err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
+					"INTERNAL_ERROR", "Gagal memeriksa cakupan pemilik",
+				))
+			}
+			if !inScope {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse(
+					"OWNER_OUT_OF_SCOPE", "Pemilik portfolio harus siswa di jurusan Anda",
+				))
+			}
+		}
+		if canAssign {
+			ownerID = *req.UserID
+			status = domain.StatusPublished
+		}
 	}
 
 	portfolio := &domain.Portfolio{
@@ -308,6 +376,13 @@ func (h *PortfolioHandler) Create(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
 			"INTERNAL_ERROR", "Gagal membuat portfolio",
 		))
+	}
+
+	if ownerID != *currentUserID {
+		targetID := portfolio.ID
+		recordAdminAudit(c, h.adminRepo, "portfolio.create", "portfolio", &targetID, domain.JSONB{
+			"user_id": ownerID.String(),
+		})
 	}
 
 	if len(req.TagIDs) > 0 {
@@ -340,14 +415,15 @@ func (h *PortfolioHandler) Update(c *fiber.Ctx) error {
 	}
 
 	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdminOrMod := middleware.IsAdminOrHasCapability(c, "moderation")
+	isAdminOrMod := middleware.GetUserRole(c) == "admin"
 	if !isOwner && !isAdminOrMod {
-		if currentUserID != nil && !middleware.HasCapability(c, "moderation") && middleware.GetUserRole(c) != "admin" {
-			hasMod, _ := h.adminRepo.HasCapability(*currentUserID, "moderation")
-			if hasMod {
-				isAdminOrMod = true
-				c.Locals("userCapabilities", []string{"moderation"})
-			}
+		hasModerationCapability, outOfScope := h.canModeratePortfolio(c, portfolio)
+		if outOfScope {
+			return middleware.OutOfScope(c)
+		}
+		if hasModerationCapability {
+			isAdminOrMod = true
+			c.Locals("userCapabilities", []string{"moderation"})
 		}
 		if !isOwner && !isAdminOrMod {
 			return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
@@ -389,6 +465,13 @@ func (h *PortfolioHandler) Update(c *fiber.Ctx) error {
 
 	portfolio, _ = h.portfolioRepo.FindByID(id)
 
+	if currentUserID != nil && *currentUserID != portfolio.UserID {
+		targetID := portfolio.ID
+		recordAdminAudit(c, h.adminRepo, "portfolio.update", "portfolio", &targetID, domain.JSONB{
+			"judul": portfolio.Judul,
+		})
+	}
+
 	return c.JSON(dto.SuccessResponse(map[string]interface{}{
 		"id":         portfolio.ID,
 		"judul":      portfolio.Judul,
@@ -426,6 +509,11 @@ func (h *PortfolioHandler) Delete(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
 			"INTERNAL_ERROR", "Gagal menghapus portfolio",
 		))
+	}
+
+	if currentUserID != nil && *currentUserID != portfolio.UserID {
+		targetID := portfolio.ID
+		recordAdminAudit(c, h.adminRepo, "portfolio.delete", "portfolio", &targetID, domain.JSONB{})
 	}
 
 	return c.JSON(dto.SuccessResponse(nil, "Portfolio berhasil dihapus"))
@@ -504,14 +592,15 @@ func (h *PortfolioHandler) Archive(c *fiber.Ctx) error {
 	}
 
 	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdminOrMod := middleware.IsAdminOrHasCapability(c, "moderation")
+	isAdminOrMod := middleware.GetUserRole(c) == "admin"
 	if !isOwner && !isAdminOrMod {
-		if currentUserID != nil && !middleware.HasCapability(c, "moderation") && middleware.GetUserRole(c) != "admin" {
-			hasMod, _ := h.adminRepo.HasCapability(*currentUserID, "moderation")
-			if hasMod {
-				isAdminOrMod = true
-				c.Locals("userCapabilities", []string{"moderation"})
-			}
+		hasModerationCapability, outOfScope := h.canModeratePortfolio(c, portfolio)
+		if outOfScope {
+			return middleware.OutOfScope(c)
+		}
+		if hasModerationCapability {
+			isAdminOrMod = true
+			c.Locals("userCapabilities", []string{"moderation"})
 		}
 		if !isOwner && !isAdminOrMod {
 			return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
@@ -551,14 +640,15 @@ func (h *PortfolioHandler) Unarchive(c *fiber.Ctx) error {
 	}
 
 	isOwner := currentUserID != nil && *currentUserID == portfolio.UserID
-	isAdminOrMod := middleware.IsAdminOrHasCapability(c, "moderation")
+	isAdminOrMod := middleware.GetUserRole(c) == "admin"
 	if !isOwner && !isAdminOrMod {
-		if currentUserID != nil && !middleware.HasCapability(c, "moderation") && middleware.GetUserRole(c) != "admin" {
-			hasMod, _ := h.adminRepo.HasCapability(*currentUserID, "moderation")
-			if hasMod {
-				isAdminOrMod = true
-				c.Locals("userCapabilities", []string{"moderation"})
-			}
+		hasModerationCapability, outOfScope := h.canModeratePortfolio(c, portfolio)
+		if outOfScope {
+			return middleware.OutOfScope(c)
+		}
+		if hasModerationCapability {
+			isAdminOrMod = true
+			c.Locals("userCapabilities", []string{"moderation"})
 		}
 		if !isOwner && !isAdminOrMod {
 			return c.Status(fiber.StatusForbidden).JSON(dto.ErrorResponse(
