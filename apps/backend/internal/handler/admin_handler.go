@@ -1223,7 +1223,7 @@ func (h *AdminHandler) ListPendingPortfolios(c *fiber.Ctx) error {
 		kelasID = &parsed
 	}
 
-	portfolios, total, err := h.adminRepo.ListPendingPortfolios(search, jurusanID, kelasID, sort, page, limit)
+	portfolios, total, err := h.adminRepo.ListPendingPortfolios(search, jurusanID, kelasID, sort, page, limit, middleware.GetAdminScope(c))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data portfolio"))
 	}
@@ -1282,7 +1282,7 @@ func (h *AdminHandler) ListAllPortfolios(c *fiber.Ctx) error {
 		kelasID = &parsed
 	}
 
-	portfolios, total, err := h.adminRepo.ListPortfolios(search, status, userID, jurusanID, kelasID, sort, page, limit)
+	portfolios, total, err := h.adminRepo.ListPortfolios(search, status, userID, jurusanID, kelasID, sort, page, limit, middleware.GetAdminScope(c))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data portfolio"))
 	}
@@ -1320,6 +1320,15 @@ func (h *AdminHandler) GetPortfolio(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
+	}
+
+	scope := middleware.GetAdminScope(c)
+	inScope, err := h.adminRepo.PortfolioInScope(id, scope)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
 	}
 
 	portfolio, err := h.portfolioRepo.FindByID(id)
@@ -1367,6 +1376,15 @@ func (h *AdminHandler) ApprovePortfolio(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
 	}
 
+	scope := middleware.GetAdminScope(c)
+	inScope, err := h.adminRepo.PortfolioInScope(id, scope)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
+	}
+
 	portfolio, err := h.portfolioRepo.FindByID(id)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("PORTFOLIO_NOT_FOUND", "Portfolio tidak ditemukan"))
@@ -1400,6 +1418,13 @@ func (h *AdminHandler) ApprovePortfolio(c *fiber.Ctx) error {
 		_ = h.notifService.NotifyPortfolioApproved(portfolio)
 	}
 
+	metadata := domain.JSONB{}
+	if req.Note != "" {
+		metadata["note"] = req.Note
+	}
+	targetID := portfolio.ID
+	h.audit(c, "portfolio.approve", "portfolio", &targetID, metadata)
+
 	return c.JSON(dto.SuccessResponse(map[string]interface{}{
 		"id": portfolio.ID, "status": portfolio.Status, "admin_review_note": portfolio.AdminReviewNote,
 		"reviewed_at": portfolio.ReviewedAt, "published_at": portfolio.PublishedAt,
@@ -1410,6 +1435,15 @@ func (h *AdminHandler) RejectPortfolio(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
+	}
+
+	scope := middleware.GetAdminScope(c)
+	inScope, err := h.adminRepo.PortfolioInScope(id, scope)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
 	}
 
 	portfolio, err := h.portfolioRepo.FindByID(id)
@@ -1451,6 +1485,9 @@ func (h *AdminHandler) RejectPortfolio(c *fiber.Ctx) error {
 		_ = h.notifService.NotifyPortfolioRejected(portfolio, req.Note)
 	}
 
+	targetID := portfolio.ID
+	h.audit(c, "portfolio.reject", "portfolio", &targetID, domain.JSONB{"note": req.Note})
+
 	return c.JSON(dto.SuccessResponse(map[string]interface{}{
 		"id": portfolio.ID, "status": portfolio.Status, "admin_review_note": portfolio.AdminReviewNote, "reviewed_at": portfolio.ReviewedAt,
 	}, "Portfolio ditolak"))
@@ -1460,6 +1497,15 @@ func (h *AdminHandler) UpdatePortfolio(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
+	}
+
+	scope := middleware.GetAdminScope(c)
+	inScope, err := h.adminRepo.PortfolioInScope(id, scope)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
 	}
 
 	portfolio, err := h.portfolioRepo.FindByID(id)
@@ -1472,6 +1518,18 @@ func (h *AdminHandler) UpdatePortfolio(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Request body tidak valid"))
 	}
 
+	if req.UserID != nil && *req.UserID != portfolio.UserID {
+		ownerInScope, err := h.adminRepo.UserInScope(*req.UserID, scope)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan pemilik"))
+		}
+		if !ownerInScope {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse(
+				"OWNER_OUT_OF_SCOPE", "Pemilik portfolio harus siswa di jurusan Anda",
+			))
+		}
+	}
+
 	columns := map[string]interface{}{}
 	if req.Judul != nil {
 		columns["judul"] = *req.Judul
@@ -1481,6 +1539,9 @@ func (h *AdminHandler) UpdatePortfolio(c *fiber.Ctx) error {
 		if domain.PortfolioStatus(*req.Status) == domain.StatusPublished && portfolio.PublishedAt == nil {
 			columns["published_at"] = time.Now()
 		}
+	}
+	if req.UserID != nil && *req.UserID != portfolio.UserID {
+		columns["user_id"] = *req.UserID
 	}
 
 	if len(columns) > 0 {
@@ -1493,6 +1554,19 @@ func (h *AdminHandler) UpdatePortfolio(c *fiber.Ctx) error {
 		h.portfolioRepo.UpdateTags(portfolio.ID, req.TagIDs)
 	}
 
+	metadata := domain.JSONB{}
+	if req.Judul != nil {
+		metadata["judul"] = *req.Judul
+	}
+	if req.Status != nil {
+		metadata["status"] = *req.Status
+	}
+	if req.UserID != nil {
+		metadata["user_id"] = req.UserID.String()
+	}
+	targetID := portfolio.ID
+	h.audit(c, "portfolio.update", "portfolio", &targetID, metadata)
+
 	return c.JSON(dto.SuccessResponse(map[string]interface{}{
 		"id": portfolio.ID, "judul": portfolio.Judul, "status": portfolio.Status, "updated_at": portfolio.UpdatedAt,
 	}, "Portfolio berhasil diperbarui"))
@@ -1504,9 +1578,20 @@ func (h *AdminHandler) DeletePortfolio(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
 	}
 
+	inScope, err := h.adminRepo.PortfolioInScope(id, middleware.GetAdminScope(c))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memeriksa cakupan akses"))
+	}
+	if !inScope {
+		return middleware.OutOfScope(c)
+	}
+
 	if err := h.portfolioRepo.Delete(id); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal menghapus portfolio"))
 	}
+
+	targetID := id
+	h.audit(c, "portfolio.delete", "portfolio", &targetID, domain.JSONB{})
 
 	return c.JSON(dto.SuccessResponse(nil, "Portfolio berhasil dihapus"))
 }

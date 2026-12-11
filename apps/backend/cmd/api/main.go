@@ -108,7 +108,7 @@ func main() {
 	feedHandler := handler.NewFeedHandler(feedRepo, feedService, interestRepo, userRepo, redisClient)
 	searchHandler := handler.NewSearchHandler(userRepo, portfolioRepo)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackRepo, userRepo, notificationService)
-	assessmentHandler := handler.NewAssessmentHandler(assessmentRepo, portfolioRepo)
+	assessmentHandler := handler.NewAssessmentHandler(assessmentRepo, portfolioRepo, adminRepo)
 	notificationHandler := handler.NewNotificationHandler(notificationRepo, userRepo, followRepo)
 	importHandler := handler.NewImportHandler(adminRepo, userRepo)
 	changelogHandler := handler.NewChangelogHandler(changelogRepo, notificationService, userRepo)
@@ -394,7 +394,7 @@ func main() {
 	adminRoutes.Post("/changelogs/:id/unpublish", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.Unpublish)
 
 	// Admin - Assessment Metrics (requires assessment_metrics capability)
-	adminRoutes.Get("/assessment-metrics", capMiddleware.RequireCapability("assessment_metrics"), assessmentHandler.ListMetrics)
+	adminRoutes.Get("/assessment-metrics", capMiddleware.RequireAnyCapability("assessment_metrics", "assessments"), assessmentHandler.ListMetrics)
 	adminRoutes.Post("/assessment-metrics", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.CreateMetric)
 	adminRoutes.Put("/assessment-metrics/reorder", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.ReorderMetrics)
 	adminRoutes.Patch("/assessment-metrics/:id", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.UpdateMetric)
