@@ -89,7 +89,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { adminPortfoliosApi, adminUsersApi, adminTagsApi, adminSeriesApi, uploadsApi } from '@/lib/api/admin';
-import { portfoliosApi } from '@/lib/api';
+import { portfoliosApi, tagsApi } from '@/lib/api';
+import { seriesApi } from '@/lib/api/public';
 import {
   PortfolioCard,
   Portfolio,
@@ -101,6 +102,7 @@ import {
 } from '@/lib/types';
 import { BlockRenderer } from '@/components/portfolio/block-renderer';
 import { useDebounce } from '@/lib/hooks/use-debounce';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 import { formatDate } from '@/lib/utils/format';
 
 // Types for local content blocks (before saving)
@@ -698,6 +700,7 @@ function PortfolioFormModal({
   onSuccess: () => void;
 }) {
   const isEdit = !!portfolio;
+  const { isScoped } = useAdminScope();
 
   // Form state
   const [judul, setJudul] = useState('');
@@ -735,17 +738,19 @@ function PortfolioFormModal({
     enabled: open && !isEdit,
   });
 
-  // Fetch tags
+  // Fetch tags (scoped admins use the public endpoint; admin tags return 404)
   const { data: tagsData } = useQuery({
-    queryKey: ['admin-tags'],
-    queryFn: () => adminTagsApi.getTags({ limit: 100 }),
+    queryKey: ['admin-portfolio-tags', isScoped ? 'public' : 'admin'],
+    queryFn: () =>
+      isScoped ? tagsApi.getTags() : adminTagsApi.getTags({ limit: 100 }),
     enabled: open,
   });
 
-  // Fetch series
+  // Fetch series (scoped admins use the public endpoint; admin series return 404)
   const { data: seriesData } = useQuery({
-    queryKey: ['admin-series'],
-    queryFn: () => adminSeriesApi.getSeries({ limit: 100 }),
+    queryKey: ['admin-portfolio-series', isScoped ? 'public' : 'admin'],
+    queryFn: () =>
+      isScoped ? seriesApi.getSeries() : adminSeriesApi.getSeries({ limit: 100 }),
     enabled: open,
   });
 
