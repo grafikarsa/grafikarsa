@@ -79,7 +79,9 @@ type CreateKelasRequest struct {
 }
 
 type UpdateKelasRequest struct {
-	Rombel *string `json:"rombel,omitempty"`
+	Rombel        *string    `json:"rombel,omitempty"`
+	JurusanID     *uuid.UUID `json:"jurusan_id,omitempty"`
+	TahunAjaranID *uuid.UUID `json:"tahun_ajaran_id,omitempty"`
 }
 
 // Tags

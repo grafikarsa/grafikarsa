@@ -47,6 +47,28 @@ func (h *AdminHandler) audit(c *fiber.Ctx, action, targetType string, targetID *
 	}
 }
 
+// userVisibleToAdmin reports whether the target user is inside the current
+// admin's major scope. Global admins (nil scope) see every user; scoped admins
+// only see students whose current class belongs to their major.
+func (h *AdminHandler) userVisibleToAdmin(c *fiber.Ctx, user *domain.User) (bool, error) {
+	scope := middleware.GetAdminScope(c)
+	if scope == nil {
+		return true, nil
+	}
+	if user.Role != domain.RoleStudent {
+		return false, nil
+	}
+	return h.adminRepo.UserInJurusan(user.ID, *scope)
+}
+
+// ptrChanged reports whether next is set and differs from current.
+func ptrChanged[T comparable](current, next *T) bool {
+	if next == nil {
+		return false
+	}
+	return current == nil || *current != *next
+}
+
 // Jurusan Handlers
 func (h *AdminHandler) ListJurusan(c *fiber.Ctx) error {
 	jurusan, err := h.adminRepo.ListJurusan()
@@ -168,6 +190,21 @@ func (h *AdminHandler) ListTahunAjaran(c *fiber.Ctx) error {
 	return c.JSON(dto.SuccessResponse(result, ""))
 }
 
+// GetActiveTahunAjaran returns the currently active academic year. Unlike the
+// other academic year endpoints it is also available to scoped admins because
+// class creation needs it.
+func (h *AdminHandler) GetActiveTahunAjaran(c *fiber.Ctx) error {
+	ta, err := h.adminRepo.GetActiveTahunAjaran()
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("NOT_FOUND", "Tahun ajaran aktif tidak ditemukan"))
+	}
+
+	return c.JSON(dto.SuccessResponse(dto.TahunAjaranDTO{
+		ID: ta.ID, TahunMulai: ta.TahunMulai, IsActive: ta.IsActive,
+		PromotionMonth: ta.PromotionMonth, PromotionDay: ta.PromotionDay, CreatedAt: ta.CreatedAt,
+	}, ""))
+}
+
 func (h *AdminHandler) CreateTahunAjaran(c *fiber.Ctx) error {
 	var req dto.CreateTahunAjaranRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -287,7 +324,7 @@ func (h *AdminHandler) ListKelas(c *fiber.Ctx) error {
 		tingkat = &parsed
 	}
 
-	kelas, total, err := h.adminRepo.ListKelas(tahunAjaranID, jurusanID, tingkat, page, limit)
+	kelas, total, err := h.adminRepo.ListKelas(tahunAjaranID, jurusanID, tingkat, middleware.GetAdminScope(c), page, limit)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data kelas"))
 	}
@@ -323,7 +360,28 @@ func (h *AdminHandler) CreateKelas(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Request body tidak valid"))
 	}
 
-	if req.TahunAjaranID == uuid.Nil || req.JurusanID == uuid.Nil || req.Tingkat == 0 || req.Rombel == "" {
+	tahunAjaranID := req.TahunAjaranID
+	jurusanID := req.JurusanID
+
+	// Scoped admins may only create classes in their own major and in the
+	// active academic year. Both fields are optional in their requests.
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		if req.JurusanID != uuid.Nil && req.JurusanID != *scope {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("JURUSAN_OUT_OF_SCOPE", "Jurusan di luar cakupan Anda"))
+		}
+		jurusanID = *scope
+
+		activeTahunAjaran, err := h.adminRepo.GetActiveTahunAjaran()
+		if err != nil {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("NO_ACTIVE_TAHUN_AJARAN", "Tidak ada tahun ajaran aktif"))
+		}
+		if req.TahunAjaranID != uuid.Nil && req.TahunAjaranID != activeTahunAjaran.ID {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("TAHUN_AJARAN_NOT_ALLOWED", "Tahun ajaran harus tahun ajaran aktif"))
+		}
+		tahunAjaranID = activeTahunAjaran.ID
+	}
+
+	if tahunAjaranID == uuid.Nil || jurusanID == uuid.Nil || req.Tingkat == 0 || req.Rombel == "" {
 		return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Validasi gagal"))
 	}
 
@@ -333,12 +391,12 @@ func (h *AdminHandler) CreateKelas(c *fiber.Ctx) error {
 		))
 	}
 
-	exists, _ := h.adminRepo.KelasExists(req.TahunAjaranID, req.JurusanID, req.Tingkat, req.Rombel, nil)
+	exists, _ := h.adminRepo.KelasExists(tahunAjaranID, jurusanID, req.Tingkat, req.Rombel, nil)
 	if exists {
 		return c.Status(fiber.StatusConflict).JSON(dto.ErrorResponse("DUPLICATE_KELAS", "Kelas dengan kombinasi tahun ajaran, jurusan, tingkat, dan rombel yang sama sudah ada"))
 	}
 
-	jurusan, err := h.adminRepo.FindJurusanByID(req.JurusanID)
+	jurusan, err := h.adminRepo.FindJurusanByID(jurusanID)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Jurusan tidak ditemukan"))
 	}
@@ -347,13 +405,19 @@ func (h *AdminHandler) CreateKelas(c *fiber.Ctx) error {
 	nama := tingkatRomawi[req.Tingkat] + "-" + jurusan.Kode + "-" + req.Rombel
 
 	kelas := &domain.Kelas{
-		TahunAjaranID: req.TahunAjaranID, JurusanID: req.JurusanID,
+		TahunAjaranID: tahunAjaranID, JurusanID: jurusanID,
 		Tingkat: req.Tingkat, Rombel: req.Rombel, Nama: nama,
 	}
 
 	if err := h.adminRepo.CreateKelas(kelas); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal membuat kelas"))
 	}
+
+	h.audit(c, "kelas.create", "kelas", &kelas.ID, domain.JSONB{
+		"nama":    kelas.Nama,
+		"tingkat": kelas.Tingkat,
+		"rombel":  kelas.Rombel,
+	})
 
 	kelas, _ = h.adminRepo.FindKelasByID(kelas.ID)
 	result := dto.KelasDetailDTO{ID: kelas.ID, Nama: kelas.Nama, Tingkat: kelas.Tingkat, Rombel: kelas.Rombel, CreatedAt: kelas.CreatedAt}
@@ -383,6 +447,25 @@ func (h *AdminHandler) UpdateKelas(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Request body tidak valid"))
 	}
 
+	// Scoped admins may only update classes in their major and may not move a
+	// class to another major or academic year.
+	changed := []string{}
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		inScope, err := h.adminRepo.KelasInJurusan(id, *scope)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan kelas"))
+		}
+		if !inScope {
+			return middleware.OutOfScope(c)
+		}
+		if req.JurusanID != nil && *req.JurusanID != kelas.JurusanID {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("JURUSAN_OUT_OF_SCOPE", "Jurusan di luar cakupan Anda"))
+		}
+		if req.TahunAjaranID != nil && *req.TahunAjaranID != kelas.TahunAjaranID {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("TAHUN_AJARAN_NOT_ALLOWED", "Tahun ajaran tidak dapat diubah"))
+		}
+	}
+
 	if req.Rombel != nil {
 		exists, _ := h.adminRepo.KelasExists(kelas.TahunAjaranID, kelas.JurusanID, kelas.Tingkat, *req.Rombel, &id)
 		if exists {
@@ -391,11 +474,14 @@ func (h *AdminHandler) UpdateKelas(c *fiber.Ctx) error {
 		kelas.Rombel = *req.Rombel
 		tingkatRomawi := map[int]string{10: "X", 11: "XI", 12: "XII"}
 		kelas.Nama = tingkatRomawi[kelas.Tingkat] + "-" + kelas.Jurusan.Kode + "-" + kelas.Rombel
+		changed = append(changed, "rombel")
 	}
 
 	if err := h.adminRepo.UpdateKelas(kelas); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memperbarui kelas"))
 	}
+
+	h.audit(c, "kelas.update", "kelas", &id, domain.JSONB{"fields": changed})
 
 	return c.JSON(dto.SuccessResponse(map[string]interface{}{
 		"id": kelas.ID, "nama": kelas.Nama, "tingkat": kelas.Tingkat, "rombel": kelas.Rombel, "updated_at": kelas.UpdatedAt,
@@ -408,6 +494,16 @@ func (h *AdminHandler) DeleteKelas(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
 	}
 
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		inScope, err := h.adminRepo.KelasInJurusan(id, *scope)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan kelas"))
+		}
+		if !inScope {
+			return middleware.OutOfScope(c)
+		}
+	}
+
 	hasStudents, _ := h.adminRepo.KelasHasStudents(id)
 	if hasStudents {
 		return c.Status(fiber.StatusConflict).JSON(dto.ErrorResponse("KELAS_IN_USE", "Kelas tidak bisa dihapus karena masih memiliki siswa"))
@@ -416,6 +512,8 @@ func (h *AdminHandler) DeleteKelas(c *fiber.Ctx) error {
 	if err := h.adminRepo.DeleteKelas(id); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal menghapus kelas"))
 	}
+
+	h.audit(c, "kelas.delete", "kelas", &id, domain.JSONB{})
 
 	return c.JSON(dto.SuccessResponse(nil, "Kelas berhasil dihapus"))
 }
@@ -426,8 +524,18 @@ func (h *AdminHandler) GetKelasStudents(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
 	}
 
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		inScope, err := h.adminRepo.KelasInJurusan(id, *scope)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan kelas"))
+		}
+		if !inScope {
+			return middleware.OutOfScope(c)
+		}
+	}
+
 	kelasID := &id
-	users, total, err := h.adminRepo.ListUsers("", nil, kelasID, nil, nil, 1, 100)
+	users, total, err := h.adminRepo.ListUsers("", nil, kelasID, nil, nil, middleware.GetAdminScope(c), 1, 100)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data siswa"))
 	}
@@ -798,7 +906,7 @@ func (h *AdminHandler) ListUsers(c *fiber.Ctx) error {
 		isActive = &active
 	}
 
-	users, total, err := h.adminRepo.ListUsers(search, role, kelasID, jurusanID, isActive, page, limit)
+	users, total, err := h.adminRepo.ListUsers(search, role, kelasID, jurusanID, isActive, middleware.GetAdminScope(c), page, limit)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengambil data users"))
 	}
@@ -843,6 +951,14 @@ func (h *AdminHandler) GetUser(c *fiber.Ctx) error {
 	user, err := h.userRepo.FindByID(id)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("USER_NOT_FOUND", "User tidak ditemukan"))
+	}
+
+	visible, err := h.userVisibleToAdmin(c, user)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan user"))
+	}
+	if !visible {
+		return middleware.OutOfScope(c)
 	}
 
 	result := dto.AdminUserDetailDTO{
@@ -951,6 +1067,27 @@ func (h *AdminHandler) CreateUser(c *fiber.Ctx) error {
 		))
 	}
 
+	role := domain.RoleStudent
+	if req.Role != "" {
+		role = domain.UserRole(req.Role)
+	}
+
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		if role != domain.RoleStudent {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("ROLE_NOT_ALLOWED", "Admin jurusan hanya dapat membuat akun siswa"))
+		}
+		if req.KelasID == nil || *req.KelasID == uuid.Nil {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("KELAS_OUT_OF_SCOPE", "Kelas harus berada di jurusan Anda"))
+		}
+		inScope, err := h.adminRepo.KelasInJurusan(*req.KelasID, *scope)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan kelas"))
+		}
+		if !inScope {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("KELAS_OUT_OF_SCOPE", "Kelas harus berada di jurusan Anda"))
+		}
+	}
+
 	existingUser, _ := h.userRepo.FindByUsername(req.Username)
 	if existingUser != nil {
 		return c.Status(fiber.StatusConflict).JSON(dto.ErrorResponse("DUPLICATE_USERNAME", "Username sudah digunakan"))
@@ -963,11 +1100,6 @@ func (h *AdminHandler) CreateUser(c *fiber.Ctx) error {
 
 	hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 
-	role := domain.RoleStudent
-	if req.Role != "" {
-		role = domain.UserRole(req.Role)
-	}
-
 	user := &domain.User{
 		Username: req.Username, Email: req.Email, PasswordHash: string(hashedPassword), Nama: req.Nama,
 		Role: role, NISN: req.NISN, NIS: req.NIS, NIP: req.NIP, KelasID: req.KelasID, TahunMasuk: req.TahunMasuk, IsActive: true,
@@ -976,6 +1108,11 @@ func (h *AdminHandler) CreateUser(c *fiber.Ctx) error {
 	if err := h.userRepo.Create(user); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal membuat user"))
 	}
+
+	h.audit(c, "user.create", "user", &user.ID, domain.JSONB{
+		"role":     string(role),
+		"kelas_id": req.KelasID,
+	})
 
 	user, _ = h.userRepo.FindByID(user.ID)
 	result := dto.AdminUserDTO{
@@ -1001,10 +1138,21 @@ func (h *AdminHandler) UpdateUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("USER_NOT_FOUND", "User tidak ditemukan"))
 	}
 
+	visible, err := h.userVisibleToAdmin(c, user)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan user"))
+	}
+	if !visible {
+		return middleware.OutOfScope(c)
+	}
+
 	var req dto.UpdateUserRequest
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "Request body tidak valid"))
 	}
+
+	scope := middleware.GetAdminScope(c)
+	changed := []string{}
 
 	// Check username uniqueness if changed
 	if req.Username != nil && *req.Username != user.Username {
@@ -1013,6 +1161,7 @@ func (h *AdminHandler) UpdateUser(c *fiber.Ctx) error {
 			return c.Status(fiber.StatusConflict).JSON(dto.ErrorResponse("USERNAME_TAKEN", "Username sudah digunakan"))
 		}
 		user.Username = *req.Username
+		changed = append(changed, "username")
 	}
 
 	// Check email uniqueness if changed
@@ -1022,43 +1171,92 @@ func (h *AdminHandler) UpdateUser(c *fiber.Ctx) error {
 			return c.Status(fiber.StatusConflict).JSON(dto.ErrorResponse("DUPLICATE_EMAIL", "Email sudah digunakan"))
 		}
 		user.Email = *req.Email
+		changed = append(changed, "email")
 	}
 
-	if req.Nama != nil {
+	if req.Nama != nil && *req.Nama != user.Nama {
 		user.Nama = *req.Nama
+		changed = append(changed, "nama")
 	}
 	if req.Role != nil {
-		if domain.UserRole(*req.Role) == domain.RoleAdmin && user.AdminScopeJurusanID != nil {
+		newRole := domain.UserRole(*req.Role)
+		if scope != nil && newRole != user.Role {
+			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse(
+				"ROLE_NOT_ALLOWED",
+				"Admin jurusan tidak dapat mengubah role user",
+			))
+		}
+		if newRole == domain.RoleAdmin && user.AdminScopeJurusanID != nil {
 			return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse(
 				"ADMIN_SCOPE_NOT_ALLOWED",
 				"Cabut cakupan admin jurusan terlebih dahulu sebelum menjadikan user admin global",
 			))
 		}
-		user.Role = domain.UserRole(*req.Role)
+		if newRole != user.Role {
+			changed = append(changed, "role")
+		}
+		user.Role = newRole
+	}
+	if ptrChanged(user.NISN, req.NISN) {
+		changed = append(changed, "nisn")
 	}
 	if req.NISN != nil {
 		user.NISN = req.NISN
 	}
+	if ptrChanged(user.NIS, req.NIS) {
+		changed = append(changed, "nis")
+	}
 	if req.NIS != nil {
 		user.NIS = req.NIS
+	}
+	if ptrChanged(user.NIP, req.NIP) {
+		changed = append(changed, "nip")
 	}
 	if req.NIP != nil {
 		user.NIP = req.NIP
 	}
 	if req.KelasID != nil {
+		if scope != nil {
+			if *req.KelasID == uuid.Nil {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("KELAS_OUT_OF_SCOPE", "Kelas harus berada di jurusan Anda"))
+			}
+			inScope, err := h.adminRepo.KelasInJurusan(*req.KelasID, *scope)
+			if err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan kelas"))
+			}
+			if !inScope {
+				return c.Status(fiber.StatusUnprocessableEntity).JSON(dto.ErrorResponse("KELAS_OUT_OF_SCOPE", "Kelas harus berada di jurusan Anda"))
+			}
+		}
+		if ptrChanged(user.KelasID, req.KelasID) {
+			changed = append(changed, "kelas_id")
+		}
 		user.KelasID = req.KelasID
+	}
+	if ptrChanged(user.TahunMasuk, req.TahunMasuk) {
+		changed = append(changed, "tahun_masuk")
 	}
 	if req.TahunMasuk != nil {
 		user.TahunMasuk = req.TahunMasuk
 	}
+	if ptrChanged(user.TahunLulus, req.TahunLulus) {
+		changed = append(changed, "tahun_lulus")
+	}
 	if req.TahunLulus != nil {
 		user.TahunLulus = req.TahunLulus
 	}
-	if req.IsActive != nil {
+	if req.IsActive != nil && *req.IsActive != user.IsActive {
 		user.IsActive = *req.IsActive
+		changed = append(changed, "is_active")
+	}
+	if ptrChanged(user.AvatarURL, req.AvatarURL) {
+		changed = append(changed, "avatar_url")
 	}
 	if req.AvatarURL != nil {
 		user.AvatarURL = req.AvatarURL
+	}
+	if ptrChanged(user.BannerURL, req.BannerURL) {
+		changed = append(changed, "banner_url")
 	}
 	if req.BannerURL != nil {
 		user.BannerURL = req.BannerURL
@@ -1067,6 +1265,8 @@ func (h *AdminHandler) UpdateUser(c *fiber.Ctx) error {
 	if err := h.userRepo.Update(user); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memperbarui user"))
 	}
+
+	h.audit(c, "user.update", "user", &id, domain.JSONB{"fields": changed})
 
 	return c.JSON(dto.SuccessResponse(map[string]interface{}{
 		"id": user.ID, "username": user.Username, "email": user.Email, "nama": user.Nama, "role": user.Role,
@@ -1084,6 +1284,14 @@ func (h *AdminHandler) ResetUserPassword(c *fiber.Ctx) error {
 	user, err := h.userRepo.FindByID(id)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("USER_NOT_FOUND", "User tidak ditemukan"))
+	}
+
+	visible, err := h.userVisibleToAdmin(c, user)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan user"))
+	}
+	if !visible {
+		return middleware.OutOfScope(c)
 	}
 
 	var req dto.ResetPasswordRequest
@@ -1104,6 +1312,8 @@ func (h *AdminHandler) ResetUserPassword(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal reset password"))
 	}
 
+	h.audit(c, "user.password_reset", "user", &id, domain.JSONB{})
+
 	return c.JSON(dto.SuccessResponse(nil, "Password user berhasil direset"))
 }
 
@@ -1113,9 +1323,27 @@ func (h *AdminHandler) DeleteUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("VALIDATION_ERROR", "ID tidak valid"))
 	}
 
+	// Scoped admins may only delete students in their major. Global admins keep
+	// the previous behaviour (no lookup before delete).
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		user, err := h.userRepo.FindByID(id)
+		if err != nil {
+			return middleware.OutOfScope(c)
+		}
+		visible, err := h.userVisibleToAdmin(c, user)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan user"))
+		}
+		if !visible {
+			return middleware.OutOfScope(c)
+		}
+	}
+
 	if err := h.userRepo.Delete(id); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal menghapus user"))
 	}
+
+	h.audit(c, "user.delete", "user", &id, domain.JSONB{})
 
 	return c.JSON(dto.SuccessResponse(nil, "User berhasil dihapus"))
 }
@@ -1179,10 +1407,20 @@ func (h *AdminHandler) DeactivateUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("USER_NOT_FOUND", "User tidak ditemukan"))
 	}
 
+	visible, err := h.userVisibleToAdmin(c, user)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan user"))
+	}
+	if !visible {
+		return middleware.OutOfScope(c)
+	}
+
 	user.IsActive = false
 	if err := h.userRepo.Update(user); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal menonaktifkan user"))
 	}
+
+	h.audit(c, "user.deactivate", "user", &id, domain.JSONB{})
 
 	return c.JSON(dto.SuccessResponse(nil, "User berhasil dinonaktifkan"))
 }
@@ -1198,10 +1436,20 @@ func (h *AdminHandler) ActivateUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(dto.ErrorResponse("USER_NOT_FOUND", "User tidak ditemukan"))
 	}
 
+	visible, err := h.userVisibleToAdmin(c, user)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal memverifikasi cakupan user"))
+	}
+	if !visible {
+		return middleware.OutOfScope(c)
+	}
+
 	user.IsActive = true
 	if err := h.userRepo.Update(user); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse("INTERNAL_ERROR", "Gagal mengaktifkan user"))
 	}
+
+	h.audit(c, "user.activate", "user", &id, domain.JSONB{})
 
 	return c.JSON(dto.SuccessResponse(nil, "User berhasil diaktifkan"))
 }
@@ -1513,13 +1761,21 @@ func (h *AdminHandler) DeletePortfolio(c *fiber.Ctx) error {
 
 // Dashboard Stats
 func (h *AdminHandler) GetDashboardStats(c *fiber.Ctx) error {
-	userTotal, students, alumni, admins, teachers, userNewMonth, _ := h.adminRepo.GetUserStats()
-	portfolioTotal, published, pending, draft, rejected, archived, portfolioNewMonth, _ := h.adminRepo.GetPortfolioStats()
-	jurusanCount, _ := h.adminRepo.GetJurusanCount()
-	kelasTotal, kelasActive, _ := h.adminRepo.GetKelasStats()
+	scope := middleware.GetAdminScope(c)
+
+	userTotal, students, alumni, admins, teachers, userNewMonth, _ := h.adminRepo.GetUserStats(scope)
+	portfolioTotal, published, pending, draft, rejected, archived, portfolioNewMonth, _ := h.adminRepo.GetPortfolioStats(scope)
+
+	// The number of majors is global data: scoped admins get 0.
+	jurusanCount := int64(0)
+	if scope == nil {
+		jurusanCount, _ = h.adminRepo.GetJurusanCount()
+	}
+
+	kelasTotal, kelasActive, _ := h.adminRepo.GetKelasStats(scope)
 
 	// Get recent users (5)
-	recentUsers, _ := h.adminRepo.GetRecentUsers(5)
+	recentUsers, _ := h.adminRepo.GetRecentUsers(5, scope)
 	var recentUsersDTO []dto.RecentUserDTO
 	for _, u := range recentUsers {
 		uDTO := dto.RecentUserDTO{
@@ -1537,7 +1793,7 @@ func (h *AdminHandler) GetDashboardStats(c *fiber.Ctx) error {
 	}
 
 	// Get recent pending portfolios (5)
-	recentPending, _ := h.adminRepo.GetRecentPendingPortfolios(5)
+	recentPending, _ := h.adminRepo.GetRecentPendingPortfolios(5, scope)
 	var recentPendingDTO []dto.RecentPendingPortfolioDTO
 	for _, p := range recentPending {
 		pDTO := dto.RecentPendingPortfolioDTO{

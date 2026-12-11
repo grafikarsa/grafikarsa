@@ -319,6 +319,9 @@ func main() {
 	adminRoutes.Delete("/jurusan/:id", capMiddleware.RequireCapability("majors"), capMiddleware.RequireGlobalScope(), adminHandler.DeleteJurusan)
 
 	// Admin - Tahun Ajaran (requires academic_years capability)
+	// The active academic year is readable by class managers so scoped admins
+	// can create classes without global academic year access.
+	adminRoutes.Get("/tahun-ajaran/active", capMiddleware.RequireAnyCapability("classes", "academic_years"), adminHandler.GetActiveTahunAjaran)
 	adminRoutes.Get("/tahun-ajaran", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.ListTahunAjaran)
 	adminRoutes.Post("/tahun-ajaran", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.CreateTahunAjaran)
 	adminRoutes.Patch("/tahun-ajaran/:id", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateTahunAjaran)
