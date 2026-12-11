@@ -114,11 +114,14 @@ func (r *AdminRepository) FindKelasByID(id uuid.UUID) (*domain.Kelas, error) {
 	return &kelas, err
 }
 
-func (r *AdminRepository) ListKelas(tahunAjaranID, jurusanID *uuid.UUID, tingkat *int, page, limit int) ([]domain.Kelas, int64, error) {
+func (r *AdminRepository) ListKelas(tahunAjaranID, jurusanID *uuid.UUID, tingkat *int, scope *uuid.UUID, page, limit int) ([]domain.Kelas, int64, error) {
 	var kelas []domain.Kelas
 	var total int64
 
 	query := r.db.Model(&domain.Kelas{}).Where("deleted_at IS NULL")
+	if scope != nil {
+		query = query.Scopes(ScopeKelasToJurusan(*scope))
+	}
 
 	if tahunAjaranID != nil {
 		query = query.Where("tahun_ajaran_id = ?", *tahunAjaranID)
@@ -331,11 +334,16 @@ func (r *AdminRepository) UpdateSeriesBlocks(seriesID uuid.UUID, blocks []domain
 }
 
 // Admin Users
-func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusanID *uuid.UUID, isActive *bool, page, limit int) ([]domain.User, int64, error) {
+// scope restricts the result to students whose current class belongs to one
+// major. A nil scope keeps the global behaviour.
+func (r *AdminRepository) ListUsers(search string, role *string, kelasID, jurusanID *uuid.UUID, isActive *bool, scope *uuid.UUID, page, limit int) ([]domain.User, int64, error) {
 	var users []domain.User
 	var total int64
 
 	query := r.db.Model(&domain.User{}).Where("users.deleted_at IS NULL")
+	if scope != nil {
+		query = query.Where("users.role = ?", domain.RoleStudent).Scopes(ScopeUsersToJurusan(*scope))
+	}
 
 	if search != "" {
 		query = query.Where("(users.nama ILIKE ? OR users.username ILIKE ? OR users.email ILIKE ?)",
@@ -422,28 +430,50 @@ func (r *AdminRepository) ListPendingPortfolios(search string, jurusanID, kelasI
 }
 
 // Dashboard Stats
-func (r *AdminRepository) GetUserStats() (total, students, alumni, admins, teachers, newThisMonth int64, err error) {
-	r.db.Model(&domain.User{}).Where("deleted_at IS NULL").Count(&total)
-	r.db.Model(&domain.User{}).Where("deleted_at IS NULL AND role = 'student'").Count(&students)
-	r.db.Model(&domain.User{}).Where("deleted_at IS NULL AND role = 'alumni'").Count(&alumni)
-	r.db.Model(&domain.User{}).Where("deleted_at IS NULL AND role = 'admin'").Count(&admins)
-	r.db.Model(&domain.User{}).Where("deleted_at IS NULL AND role = 'teacher'").Count(&teachers)
+// A non-nil scope restricts every statistic and recent list to one major and,
+// for users, to students only.
+func (r *AdminRepository) GetUserStats(scope *uuid.UUID) (total, students, alumni, admins, teachers, newThisMonth int64, err error) {
+	base := func() *gorm.DB {
+		query := r.db.Model(&domain.User{}).Where("users.deleted_at IS NULL")
+		if scope != nil {
+			query = query.Where("users.role = ?", domain.RoleStudent).Scopes(ScopeUsersToJurusan(*scope))
+		}
+		return query
+	}
+
+	base().Count(&total)
+	if scope == nil {
+		base().Where("users.role = 'student'").Count(&students)
+		base().Where("users.role = 'alumni'").Count(&alumni)
+		base().Where("users.role = 'admin'").Count(&admins)
+		base().Where("users.role = 'teacher'").Count(&teachers)
+	} else {
+		students = total
+	}
 
 	startOfMonth := time.Now().AddDate(0, 0, -time.Now().Day()+1)
-	r.db.Model(&domain.User{}).Where("deleted_at IS NULL AND created_at >= ?", startOfMonth).Count(&newThisMonth)
+	base().Where("users.created_at >= ?", startOfMonth).Count(&newThisMonth)
 	return
 }
 
-func (r *AdminRepository) GetPortfolioStats() (total, published, pending, draft, rejected, archived, newThisMonth int64, err error) {
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL").Count(&total)
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL AND status = 'published'").Count(&published)
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL AND status = 'pending_review'").Count(&pending)
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL AND status = 'draft'").Count(&draft)
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL AND status = 'rejected'").Count(&rejected)
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL AND status = 'archived'").Count(&archived)
+func (r *AdminRepository) GetPortfolioStats(scope *uuid.UUID) (total, published, pending, draft, rejected, archived, newThisMonth int64, err error) {
+	base := func() *gorm.DB {
+		query := r.db.Model(&domain.Portfolio{}).Where("portfolios.deleted_at IS NULL")
+		if scope != nil {
+			query = query.Scopes(ScopePortfoliosToJurusan(*scope))
+		}
+		return query
+	}
+
+	base().Count(&total)
+	base().Where("portfolios.status = 'published'").Count(&published)
+	base().Where("portfolios.status = 'pending_review'").Count(&pending)
+	base().Where("portfolios.status = 'draft'").Count(&draft)
+	base().Where("portfolios.status = 'rejected'").Count(&rejected)
+	base().Where("portfolios.status = 'archived'").Count(&archived)
 
 	startOfMonth := time.Now().AddDate(0, 0, -time.Now().Day()+1)
-	r.db.Model(&domain.Portfolio{}).Where("deleted_at IS NULL AND created_at >= ?", startOfMonth).Count(&newThisMonth)
+	base().Where("portfolios.created_at >= ?", startOfMonth).Count(&newThisMonth)
 	return
 }
 
@@ -453,32 +483,45 @@ func (r *AdminRepository) GetJurusanCount() (int64, error) {
 	return count, err
 }
 
-func (r *AdminRepository) GetKelasStats() (total, activeTahunAjaran int64, err error) {
-	r.db.Model(&domain.Kelas{}).Where("deleted_at IS NULL").Count(&total)
-	r.db.Model(&domain.Kelas{}).
-		Joins("JOIN tahun_ajaran ON kelas.tahun_ajaran_id = tahun_ajaran.id").
-		Where("kelas.deleted_at IS NULL AND tahun_ajaran.is_active = true").
+func (r *AdminRepository) GetKelasStats(scope *uuid.UUID) (total, activeTahunAjaran int64, err error) {
+	base := func() *gorm.DB {
+		query := r.db.Model(&domain.Kelas{}).Where("kelas.deleted_at IS NULL")
+		if scope != nil {
+			query = query.Scopes(ScopeKelasToJurusan(*scope))
+		}
+		return query
+	}
+
+	base().Count(&total)
+	base().Joins("JOIN tahun_ajaran ON kelas.tahun_ajaran_id = tahun_ajaran.id").
+		Where("tahun_ajaran.is_active = true").
 		Count(&activeTahunAjaran)
 	return
 }
 
 // GetRecentUsers returns the most recent users
-func (r *AdminRepository) GetRecentUsers(limit int) ([]domain.User, error) {
+func (r *AdminRepository) GetRecentUsers(limit int, scope *uuid.UUID) ([]domain.User, error) {
 	var users []domain.User
-	err := r.db.Preload("Kelas.Jurusan").
-		Where("deleted_at IS NULL").
-		Order("created_at DESC").
+	query := r.db.Preload("Kelas.Jurusan").
+		Where("users.deleted_at IS NULL")
+	if scope != nil {
+		query = query.Where("users.role = ?", domain.RoleStudent).Scopes(ScopeUsersToJurusan(*scope))
+	}
+	err := query.Order("users.created_at DESC").
 		Limit(limit).
 		Find(&users).Error
 	return users, err
 }
 
 // GetRecentPendingPortfolios returns the most recent portfolios pending review
-func (r *AdminRepository) GetRecentPendingPortfolios(limit int) ([]domain.Portfolio, error) {
+func (r *AdminRepository) GetRecentPendingPortfolios(limit int, scope *uuid.UUID) ([]domain.Portfolio, error) {
 	var portfolios []domain.Portfolio
-	err := r.db.Preload("User.Kelas.Jurusan").
-		Where("deleted_at IS NULL AND status = 'pending_review'").
-		Order("created_at DESC").
+	query := r.db.Preload("User.Kelas.Jurusan").
+		Where("portfolios.deleted_at IS NULL AND portfolios.status = 'pending_review'")
+	if scope != nil {
+		query = query.Scopes(ScopePortfoliosToJurusan(*scope))
+	}
+	err := query.Order("portfolios.created_at DESC").
 		Limit(limit).
 		Find(&portfolios).Error
 	return portfolios, err
