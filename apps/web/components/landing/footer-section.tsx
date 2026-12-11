@@ -74,7 +74,13 @@ export function FooterSection() {
         {/* Bottom Bar */}
         <div className="mt-8 pt-8 border-t">
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-muted-foreground">
-            <p>© {currentYear} SMKN 4 Malang. All rights reserved.</p>
+            <p className="text-center md:text-left">
+              <span className="whitespace-nowrap">
+                © {currentYear} <span className="font-medium text-foreground">Codepacker</span>
+              </span>
+              {' — '}
+              <span className="whitespace-nowrap">Teaching Factory RPL SMKN 4 Malang</span>
+            </p>
             <div className="flex gap-6">
               <Link href="/changelog" className="hover:text-foreground transition-colors">
                 Changelog
