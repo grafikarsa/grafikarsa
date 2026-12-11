@@ -28,9 +28,11 @@ import {
   StudentImportResponse,
   StudentImportError,
 } from '@/lib/api/admin';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 import { cn } from '@/lib/utils';
 
 export default function ImportStudentsPage() {
+  const { isScoped, scope } = useAdminScope();
   const [file, setFile] = useState<File | null>(null);
   const [dryRunResult, setDryRunResult] = useState<StudentImportDryRunResponse | null>(null);
   const [importResult, setImportResult] = useState<StudentImportResponse | null>(null);
@@ -152,10 +154,19 @@ export default function ImportStudentsPage() {
         })}
       </div>
 
+      {isScoped && scope && (
+        <Alert>
+          <Info className="h-4 w-4" />
+          <AlertTitle>Impor untuk jurusan {scope.nama}</AlertTitle>
+          <AlertDescription>
+            Impor hanya untuk jurusan {scope.nama} ({scope.kode}). Baris jurusan lain akan ditolak.
+          </AlertDescription>
+        </Alert>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left Column - Instructions */}
-        <div className="space-y-4 lg:col-span-1">
-          {/* Format Info Card */}
+        <div className="space-y-4 lg:col-span-1">          {/* Format Info Card */}
           <Card className="p-0">
             <div className="border-b p-4">
               <div className="flex items-center gap-2">

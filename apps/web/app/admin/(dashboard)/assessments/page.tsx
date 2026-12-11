@@ -56,6 +56,7 @@ import {
   ScoreInput,
 } from '@/lib/types';
 import { useDebounce } from '@/lib/hooks/use-debounce';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 import { getDebugEmptyState } from '@/lib/utils/debug';
 import { cn } from '@/lib/utils';
 
@@ -69,6 +70,7 @@ const filterOptions = [
 
 export default function AdminAssessmentsPage() {
   const queryClient = useQueryClient();
+  const { isScoped, scope } = useAdminScope();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
   const [selectedPortfolio, setSelectedPortfolio] = useState<PortfolioForAssessment | null>(null);
@@ -272,6 +274,11 @@ export default function AdminAssessmentsPage() {
                 ))}
               </SelectContent>
             </Select>
+            {isScoped && scope && (
+              <Badge variant="outline" className="flex h-10 items-center justify-center px-3" title={scope.nama}>
+                Admin Jurusan {scope.kode ? scope.kode.toUpperCase() : scope.nama}
+              </Badge>
+            )}
           </div>
         </div>
       </div>

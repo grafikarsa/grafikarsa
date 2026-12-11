@@ -35,12 +35,14 @@ import { PortfolioCard } from '@/lib/types';
 import { BlockRenderer } from '@/components/portfolio/block-renderer';
 import { portfoliosApi, publicApi } from '@/lib/api';
 import { useDebounce } from '@/lib/hooks/use-debounce';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 import { formatDate } from '@/lib/utils/format';
 
 type ReviewAction = 'approve' | 'reject';
 
 export default function ModerationPage() {
   const queryClient = useQueryClient();
+  const { isScoped, scope } = useAdminScope();
   const [selectedPortfolio, setSelectedPortfolio] = useState<PortfolioCard | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [showReviewDialog, setShowReviewDialog] = useState(false);
@@ -61,17 +63,27 @@ export default function ModerationPage() {
   });
 
   const { data: kelasData } = useQuery({
-    queryKey: ['kelas'],
-    queryFn: () => publicApi.getKelas(),
+    queryKey: ['kelas', isScoped ? scope?.id ?? 'scoped' : 'all'],
+    queryFn: () =>
+      publicApi.getKelas(isScoped && scope ? { jurusan_id: scope.id } : undefined),
     staleTime: 5 * 60 * 1000,
   });
 
   const jurusanList = useMemo(() => jurusanData?.data || [], [jurusanData]);
-  const kelasList = useMemo(() => kelasData?.data || [], [kelasData]);
+  const kelasList = useMemo(() => {
+    const list = kelasData?.data || [];
+    // Defensive client-side filter for dropdown options only (not security).
+    return isScoped && scope ? list.filter((kelas) => kelas.jurusan.id === scope.id) : list;
+  }, [kelasData, isScoped, scope]);
+
+  const effectiveJurusanId = isScoped && scope ? scope.id : jurusanId;
 
   const filteredKelasList = useMemo(
-    () => (jurusanId === 'all' ? kelasList : kelasList.filter((kelas) => kelas.jurusan.id === jurusanId)),
-    [kelasList, jurusanId]
+    () =>
+      effectiveJurusanId === 'all'
+        ? kelasList
+        : kelasList.filter((kelas) => kelas.jurusan.id === effectiveJurusanId),
+    [kelasList, effectiveJurusanId]
   );
 
   const {
@@ -82,7 +94,7 @@ export default function ModerationPage() {
     isFetching,
     isLoading,
   } = useInfiniteQuery({
-    queryKey: ['admin-moderation', searchQuery, jurusanId, kelasId],
+    queryKey: ['admin-moderation', searchQuery, effectiveJurusanId, kelasId],
     queryFn: ({ pageParam = 1 }) =>
       adminPortfoliosApi.getPortfolios({
         status: 'pending_review',
@@ -90,7 +102,7 @@ export default function ModerationPage() {
         limit: 21,
         sort: 'created_at',
         search: searchQuery || undefined,
-        jurusan_id: jurusanId === 'all' ? undefined : jurusanId,
+        jurusan_id: effectiveJurusanId === 'all' ? undefined : effectiveJurusanId,
         kelas_id: kelasId === 'all' ? undefined : kelasId,
       }),
     getNextPageParam: (lastPage) => {
@@ -174,7 +186,7 @@ export default function ModerationPage() {
   const debugMode = getDebugEmptyState();
   const displayPortfolios = debugMode ? [] : portfolios;
 
-  const hasActiveFilters = searchQuery !== '' || jurusanId !== 'all' || kelasId !== 'all';
+  const hasActiveFilters = searchQuery !== '' || effectiveJurusanId !== 'all' || kelasId !== 'all';
 
   const resetFilters = () => {
     setSearchInput('');
@@ -255,17 +267,21 @@ export default function ModerationPage() {
               className="pl-9"
             />
           </div>
-          <Select value={jurusanId} onValueChange={handleJurusanChange}>
-            <SelectTrigger className="w-full md:w-60" aria-label="Filter jurusan">
+          <Select value={effectiveJurusanId} onValueChange={handleJurusanChange} disabled={isScoped}>
+            <SelectTrigger className={isScoped ? 'w-full md:w-64' : 'w-full md:w-60'} aria-label="Filter jurusan">
               <SelectValue placeholder="Semua Jurusan" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Semua Jurusan</SelectItem>
-              {jurusanList.map((jurusan) => (
-                <SelectItem key={jurusan.id} value={jurusan.id}>
-                  {jurusan.nama}
-                </SelectItem>
-              ))}
+              {!isScoped && <SelectItem value="all">Semua Jurusan</SelectItem>}
+              {isScoped && scope ? (
+                <SelectItem value={scope.id}>{scope.nama}</SelectItem>
+              ) : (
+                jurusanList.map((jurusan) => (
+                  <SelectItem key={jurusan.id} value={jurusan.id}>
+                    {jurusan.nama}
+                  </SelectItem>
+                ))
+              )}
             </SelectContent>
           </Select>
           <Select value={kelasId} onValueChange={setKelasId}>

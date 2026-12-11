@@ -1,15 +1,22 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/stores/auth-store';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
+import { isPathHiddenForScopedAdmin } from '@/lib/constants/admin-scope';
 import { AdminSidebar } from '@/components/layout/admin-sidebar';
 import { AdminHeader } from '@/components/layout/admin-header';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export default function AdminDashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, isAuthenticated, isLoading } = useAuthStore();
+  const { isScoped } = useAdminScope();
+
+  // Scoped admins must never reach global-only admin pages, even by URL.
+  const isBlockedPath = isScoped && isPathHiddenForScopedAdmin(pathname);
 
   // Check if user has admin access (admin role OR active special roles with capabilities)
   const hasAdminAccess =
@@ -25,9 +32,11 @@ export default function AdminDashboardLayout({ children }: { children: React.Rea
         router.push('/admin/loginadmin');
       } else if (!hasAdminAccess) {
         router.push('/');
+      } else if (isBlockedPath) {
+        router.replace('/admin');
       }
     }
-  }, [isLoading, isAuthenticated, hasAdminAccess, router]);
+  }, [isLoading, isAuthenticated, hasAdminAccess, isBlockedPath, router]);
 
   if (isLoading) {
     return (
@@ -40,7 +49,7 @@ export default function AdminDashboardLayout({ children }: { children: React.Rea
     );
   }
 
-  if (!isAuthenticated || !hasAdminAccess) {
+  if (!isAuthenticated || !hasAdminAccess || isBlockedPath) {
     return null;
   }
 

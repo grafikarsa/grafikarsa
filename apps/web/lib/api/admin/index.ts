@@ -297,7 +297,7 @@ export const adminClassesApi = {
     return response.data;
   },
 
-  createClass: async (data: { tingkat: number; rombel: string; jurusan_id: string; tahun_ajaran_id: string }) => {
+  createClass: async (data: { tingkat: number; rombel: string; jurusan_id?: string; tahun_ajaran_id?: string }) => {
     const response = await api.post<ApiResponse<Class>>('/admin/kelas', data);
     return response.data;
   },
@@ -317,6 +317,11 @@ export const adminClassesApi = {
 export const adminAcademicYearsApi = {
   getAcademicYears: async (params?: PaginationParams) => {
     const response = await api.get<ApiResponse<AcademicYear[]>>('/admin/tahun-ajaran', { params });
+    return response.data;
+  },
+
+  getActiveAcademicYear: async () => {
+    const response = await api.get<ApiResponse<AcademicYear>>('/admin/tahun-ajaran/active');
     return response.data;
   },
 

@@ -23,6 +23,7 @@ import {
   FileText,
 } from 'lucide-react';
 import api from '@/lib/api/client';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 import { formatDate } from '@/lib/utils/format';
 
 interface RecentUser {
@@ -85,6 +86,7 @@ const roleIcons: Record<string, React.ReactNode> = {
 };
 
 export default function AdminDashboardPage() {
+  const { isScoped, scope } = useAdminScope();
   const { data, isLoading } = useQuery({
     queryKey: ['admin-dashboard-stats'],
     queryFn: async () => {
@@ -143,6 +145,17 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="space-y-6">
+      {isScoped && scope && (
+        <div>
+          <h1 className="text-2xl font-semibold">
+            Ringkasan jurusan {scope.nama}
+          </h1>
+          <p className="text-muted-foreground">
+            Statistik portfolio, siswa, dan penilaian di jurusan {scope.nama}.
+          </p>
+        </div>
+      )}
+
       {/* Stats Cards - Compact */}
       <div className="grid gap-2 grid-cols-2 lg:grid-cols-5">
         {stats.map((stat) => {
@@ -333,17 +346,19 @@ export default function AdminDashboardPage() {
               </Button>
             </Link>
 
-            <Link href="/admin/feedback" className="block">
-              <Button variant="outline" className="w-full justify-start gap-3 h-auto py-3" size="lg">
-                <div className="rounded-md bg-amber-500/10 p-2 dark:bg-amber-500/20">
-                  <FileText className="h-5 w-5 text-amber-500 dark:text-amber-400" />
-                </div>
-                <div className="flex-1 text-left">
-                  <p className="font-semibold text-sm">Feedback</p>
-                  <p className="text-xs text-muted-foreground">Lihat feedback user</p>
-                </div>
-              </Button>
-            </Link>
+            {!isScoped && (
+              <Link href="/admin/feedback" className="block">
+                <Button variant="outline" className="w-full justify-start gap-3 h-auto py-3" size="lg">
+                  <div className="rounded-md bg-amber-500/10 p-2 dark:bg-amber-500/20">
+                    <FileText className="h-5 w-5 text-amber-500 dark:text-amber-400" />
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className="font-semibold text-sm">Feedback</p>
+                    <p className="text-xs text-muted-foreground">Lihat feedback user</p>
+                  </div>
+                </Button>
+              </Link>
+            )}
           </CardContent>
         </Card>
       </div>
