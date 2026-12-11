@@ -10,12 +10,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-redis/redis/v8"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
-	"github.com/go-redis/redis/v8"
 	"github.com/grafikarsa/backend/internal/auth"
 	"github.com/grafikarsa/backend/internal/config"
 	"github.com/grafikarsa/backend/internal/database"
@@ -313,16 +313,16 @@ func main() {
 	adminRoutes.Get("/dashboard/stats", capMiddleware.RequireCapability("dashboard"), adminHandler.GetDashboardStats)
 
 	// Admin - Jurusan (requires majors capability)
-	adminRoutes.Get("/jurusan", capMiddleware.RequireCapability("majors"), adminHandler.ListJurusan)
-	adminRoutes.Post("/jurusan", capMiddleware.RequireCapability("majors"), adminHandler.CreateJurusan)
-	adminRoutes.Patch("/jurusan/:id", capMiddleware.RequireCapability("majors"), adminHandler.UpdateJurusan)
-	adminRoutes.Delete("/jurusan/:id", capMiddleware.RequireCapability("majors"), adminHandler.DeleteJurusan)
+	adminRoutes.Get("/jurusan", capMiddleware.RequireCapability("majors"), capMiddleware.RequireGlobalScope(), adminHandler.ListJurusan)
+	adminRoutes.Post("/jurusan", capMiddleware.RequireCapability("majors"), capMiddleware.RequireGlobalScope(), adminHandler.CreateJurusan)
+	adminRoutes.Patch("/jurusan/:id", capMiddleware.RequireCapability("majors"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateJurusan)
+	adminRoutes.Delete("/jurusan/:id", capMiddleware.RequireCapability("majors"), capMiddleware.RequireGlobalScope(), adminHandler.DeleteJurusan)
 
 	// Admin - Tahun Ajaran (requires academic_years capability)
-	adminRoutes.Get("/tahun-ajaran", capMiddleware.RequireCapability("academic_years"), adminHandler.ListTahunAjaran)
-	adminRoutes.Post("/tahun-ajaran", capMiddleware.RequireCapability("academic_years"), adminHandler.CreateTahunAjaran)
-	adminRoutes.Patch("/tahun-ajaran/:id", capMiddleware.RequireCapability("academic_years"), adminHandler.UpdateTahunAjaran)
-	adminRoutes.Delete("/tahun-ajaran/:id", capMiddleware.RequireCapability("academic_years"), adminHandler.DeleteTahunAjaran)
+	adminRoutes.Get("/tahun-ajaran", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.ListTahunAjaran)
+	adminRoutes.Post("/tahun-ajaran", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.CreateTahunAjaran)
+	adminRoutes.Patch("/tahun-ajaran/:id", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateTahunAjaran)
+	adminRoutes.Delete("/tahun-ajaran/:id", capMiddleware.RequireCapability("academic_years"), capMiddleware.RequireGlobalScope(), adminHandler.DeleteTahunAjaran)
 
 	// Admin - Kelas (requires classes capability)
 	adminRoutes.Get("/kelas", capMiddleware.RequireCapability("classes"), adminHandler.ListKelas)
@@ -332,20 +332,20 @@ func main() {
 	adminRoutes.Get("/kelas/:id/students", capMiddleware.RequireCapability("classes"), adminHandler.GetKelasStudents)
 
 	// Admin - Tags (requires tags capability)
-	adminRoutes.Get("/tags", capMiddleware.RequireCapability("tags"), adminHandler.ListTags)
-	adminRoutes.Post("/tags", capMiddleware.RequireCapability("tags"), adminHandler.CreateTag)
-	adminRoutes.Patch("/tags/:id", capMiddleware.RequireCapability("tags"), adminHandler.UpdateTag)
-	adminRoutes.Delete("/tags/:id", capMiddleware.RequireCapability("tags"), adminHandler.DeleteTag)
+	adminRoutes.Get("/tags", capMiddleware.RequireCapability("tags"), capMiddleware.RequireGlobalScope(), adminHandler.ListTags)
+	adminRoutes.Post("/tags", capMiddleware.RequireCapability("tags"), capMiddleware.RequireGlobalScope(), adminHandler.CreateTag)
+	adminRoutes.Patch("/tags/:id", capMiddleware.RequireCapability("tags"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateTag)
+	adminRoutes.Delete("/tags/:id", capMiddleware.RequireCapability("tags"), capMiddleware.RequireGlobalScope(), adminHandler.DeleteTag)
 
 	// Admin - Series (requires series capability)
-	adminRoutes.Get("/series", capMiddleware.RequireCapability("series"), adminHandler.ListSeries)
-	adminRoutes.Get("/series/:id", capMiddleware.RequireCapability("series"), adminHandler.GetSeries)
-	adminRoutes.Post("/series", capMiddleware.RequireCapability("series"), adminHandler.CreateSeries)
-	adminRoutes.Patch("/series/:id", capMiddleware.RequireCapability("series"), adminHandler.UpdateSeries)
-	adminRoutes.Delete("/series/:id", capMiddleware.RequireCapability("series"), adminHandler.DeleteSeries)
-	adminRoutes.Post("/series/:id/move-portfolios", capMiddleware.RequireCapability("series"), adminHandler.MovePortfoliosSeries)
-	adminRoutes.Get("/series/:id/export/preview", capMiddleware.RequireCapability("series"), adminHandler.GetSeriesExportPreview)
-	adminRoutes.Get("/series/:id/export", capMiddleware.RequireCapability("series"), adminHandler.GetSeriesExportData)
+	adminRoutes.Get("/series", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.ListSeries)
+	adminRoutes.Get("/series/:id", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.GetSeries)
+	adminRoutes.Post("/series", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.CreateSeries)
+	adminRoutes.Patch("/series/:id", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateSeries)
+	adminRoutes.Delete("/series/:id", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.DeleteSeries)
+	adminRoutes.Post("/series/:id/move-portfolios", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.MovePortfoliosSeries)
+	adminRoutes.Get("/series/:id/export/preview", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.GetSeriesExportPreview)
+	adminRoutes.Get("/series/:id/export", capMiddleware.RequireCapability("series"), capMiddleware.RequireGlobalScope(), adminHandler.GetSeriesExportData)
 
 	// Admin - Users (requires users capability)
 	adminRoutes.Get("/users", capMiddleware.RequireCapability("users"), adminHandler.ListUsers)
@@ -358,10 +358,11 @@ func main() {
 	adminRoutes.Delete("/users/:id", capMiddleware.RequireCapability("users"), adminHandler.DeleteUser)
 	adminRoutes.Post("/users/:id/deactivate", capMiddleware.RequireCapability("users"), adminHandler.DeactivateUser)
 	adminRoutes.Post("/users/:id/activate", capMiddleware.RequireCapability("users"), adminHandler.ActivateUser)
+	adminRoutes.Put("/users/:id/admin-scope", capMiddleware.RequireCapability("users"), capMiddleware.RequireGlobalScope(), adminHandler.SetUserAdminScope)
 
 	// Admin - User Special Roles (requires users capability)
-	adminRoutes.Get("/users/:id/special-roles", capMiddleware.RequireCapability("users"), adminHandler.GetUserSpecialRoles)
-	adminRoutes.Put("/users/:id/special-roles", capMiddleware.RequireCapability("users"), adminHandler.UpdateUserSpecialRoles)
+	adminRoutes.Get("/users/:id/special-roles", capMiddleware.RequireCapability("users"), capMiddleware.RequireGlobalScope(), adminHandler.GetUserSpecialRoles)
+	adminRoutes.Put("/users/:id/special-roles", capMiddleware.RequireCapability("users"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateUserSpecialRoles)
 
 	// Admin - Import Students (requires users capability)
 	adminRoutes.Post("/import/students", capMiddleware.RequireCapability("users"), importHandler.ImportStudents)
@@ -377,27 +378,27 @@ func main() {
 	adminRoutes.Post("/portfolios/:id/reject", capMiddleware.RequireCapability("moderation"), adminHandler.RejectPortfolio)
 
 	// Admin - Feedback (requires feedback capability)
-	adminRoutes.Get("/feedback", capMiddleware.RequireCapability("feedback"), feedbackHandler.AdminListFeedback)
-	adminRoutes.Get("/feedback/stats", capMiddleware.RequireCapability("feedback"), feedbackHandler.AdminGetFeedbackStats)
-	adminRoutes.Get("/feedback/:id", capMiddleware.RequireCapability("feedback"), feedbackHandler.AdminGetFeedback)
-	adminRoutes.Patch("/feedback/:id", capMiddleware.RequireCapability("feedback"), feedbackHandler.AdminUpdateFeedback)
-	adminRoutes.Delete("/feedback/:id", capMiddleware.RequireCapability("feedback"), feedbackHandler.AdminDeleteFeedback)
+	adminRoutes.Get("/feedback", capMiddleware.RequireCapability("feedback"), capMiddleware.RequireGlobalScope(), feedbackHandler.AdminListFeedback)
+	adminRoutes.Get("/feedback/stats", capMiddleware.RequireCapability("feedback"), capMiddleware.RequireGlobalScope(), feedbackHandler.AdminGetFeedbackStats)
+	adminRoutes.Get("/feedback/:id", capMiddleware.RequireCapability("feedback"), capMiddleware.RequireGlobalScope(), feedbackHandler.AdminGetFeedback)
+	adminRoutes.Patch("/feedback/:id", capMiddleware.RequireCapability("feedback"), capMiddleware.RequireGlobalScope(), feedbackHandler.AdminUpdateFeedback)
+	adminRoutes.Delete("/feedback/:id", capMiddleware.RequireCapability("feedback"), capMiddleware.RequireGlobalScope(), feedbackHandler.AdminDeleteFeedback)
 
 	// Admin - Changelogs (requires changelog capability)
-	adminRoutes.Get("/changelogs", capMiddleware.RequireCapability("changelog"), changelogHandler.AdminList)
-	adminRoutes.Get("/changelogs/:id", capMiddleware.RequireCapability("changelog"), changelogHandler.AdminGetByID)
-	adminRoutes.Post("/changelogs", capMiddleware.RequireCapability("changelog"), changelogHandler.Create)
-	adminRoutes.Patch("/changelogs/:id", capMiddleware.RequireCapability("changelog"), changelogHandler.Update)
-	adminRoutes.Delete("/changelogs/:id", capMiddleware.RequireCapability("changelog"), changelogHandler.Delete)
-	adminRoutes.Post("/changelogs/:id/publish", capMiddleware.RequireCapability("changelog"), changelogHandler.Publish)
-	adminRoutes.Post("/changelogs/:id/unpublish", capMiddleware.RequireCapability("changelog"), changelogHandler.Unpublish)
+	adminRoutes.Get("/changelogs", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.AdminList)
+	adminRoutes.Get("/changelogs/:id", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.AdminGetByID)
+	adminRoutes.Post("/changelogs", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.Create)
+	adminRoutes.Patch("/changelogs/:id", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.Update)
+	adminRoutes.Delete("/changelogs/:id", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.Delete)
+	adminRoutes.Post("/changelogs/:id/publish", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.Publish)
+	adminRoutes.Post("/changelogs/:id/unpublish", capMiddleware.RequireCapability("changelog"), capMiddleware.RequireGlobalScope(), changelogHandler.Unpublish)
 
 	// Admin - Assessment Metrics (requires assessment_metrics capability)
 	adminRoutes.Get("/assessment-metrics", capMiddleware.RequireCapability("assessment_metrics"), assessmentHandler.ListMetrics)
-	adminRoutes.Post("/assessment-metrics", capMiddleware.RequireCapability("assessment_metrics"), assessmentHandler.CreateMetric)
-	adminRoutes.Put("/assessment-metrics/reorder", capMiddleware.RequireCapability("assessment_metrics"), assessmentHandler.ReorderMetrics)
-	adminRoutes.Patch("/assessment-metrics/:id", capMiddleware.RequireCapability("assessment_metrics"), assessmentHandler.UpdateMetric)
-	adminRoutes.Delete("/assessment-metrics/:id", capMiddleware.RequireCapability("assessment_metrics"), assessmentHandler.DeleteMetric)
+	adminRoutes.Post("/assessment-metrics", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.CreateMetric)
+	adminRoutes.Put("/assessment-metrics/reorder", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.ReorderMetrics)
+	adminRoutes.Patch("/assessment-metrics/:id", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.UpdateMetric)
+	adminRoutes.Delete("/assessment-metrics/:id", capMiddleware.RequireCapability("assessment_metrics"), capMiddleware.RequireGlobalScope(), assessmentHandler.DeleteMetric)
 
 	// Admin - Portfolio Assessments (requires assessments capability)
 	adminRoutes.Get("/assessments", capMiddleware.RequireCapability("assessments"), assessmentHandler.ListPortfoliosForAssessment)
@@ -407,15 +408,15 @@ func main() {
 	adminRoutes.Delete("/assessments/:portfolio_id", capMiddleware.RequireCapability("assessments"), assessmentHandler.DeleteAssessment)
 
 	// Admin - Special Roles (requires special_roles capability - admin only by default)
-	adminRoutes.Get("/special-roles", capMiddleware.RequireCapability("special_roles"), adminHandler.ListSpecialRoles)
-	adminRoutes.Get("/special-roles/active", capMiddleware.RequireCapability("special_roles"), adminHandler.GetActiveSpecialRoles)
-	adminRoutes.Get("/special-roles/capabilities", capMiddleware.RequireCapability("special_roles"), adminHandler.GetCapabilities)
-	adminRoutes.Post("/special-roles", capMiddleware.RequireCapability("special_roles"), adminHandler.CreateSpecialRole)
-	adminRoutes.Get("/special-roles/:id", capMiddleware.RequireCapability("special_roles"), adminHandler.GetSpecialRole)
-	adminRoutes.Patch("/special-roles/:id", capMiddleware.RequireCapability("special_roles"), adminHandler.UpdateSpecialRole)
-	adminRoutes.Delete("/special-roles/:id", capMiddleware.RequireCapability("special_roles"), adminHandler.DeleteSpecialRole)
-	adminRoutes.Post("/special-roles/:id/users", capMiddleware.RequireCapability("special_roles"), adminHandler.AssignUsersToRole)
-	adminRoutes.Delete("/special-roles/:id/users/:userId", capMiddleware.RequireCapability("special_roles"), adminHandler.RemoveUserFromRole)
+	adminRoutes.Get("/special-roles", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.ListSpecialRoles)
+	adminRoutes.Get("/special-roles/active", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.GetActiveSpecialRoles)
+	adminRoutes.Get("/special-roles/capabilities", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.GetCapabilities)
+	adminRoutes.Post("/special-roles", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.CreateSpecialRole)
+	adminRoutes.Get("/special-roles/:id", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.GetSpecialRole)
+	adminRoutes.Patch("/special-roles/:id", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.UpdateSpecialRole)
+	adminRoutes.Delete("/special-roles/:id", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.DeleteSpecialRole)
+	adminRoutes.Post("/special-roles/:id/users", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.AssignUsersToRole)
+	adminRoutes.Delete("/special-roles/:id/users/:userId", capMiddleware.RequireCapability("special_roles"), capMiddleware.RequireGlobalScope(), adminHandler.RemoveUserFromRole)
 
 	// Public Feedback route (auth optional)
 	api.Post("/feedback", authMiddleware.Optional(), feedbackHandler.CreateFeedback)

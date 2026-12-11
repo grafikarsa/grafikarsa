@@ -122,6 +122,7 @@ type AdminUserDTO struct {
 	IsActive    bool        `json:"is_active"`
 	LastLoginAt *time.Time  `json:"last_login_at,omitempty"`
 	CreatedAt   time.Time   `json:"created_at"`
+	AdminScope  *JurusanDTO `json:"admin_scope,omitempty"`
 }
 
 type AdminUserDetailDTO struct {
@@ -164,6 +165,12 @@ type UpdateUserRequest struct {
 
 type ResetPasswordRequest struct {
 	NewPassword string `json:"new_password" validate:"required,min=8"`
+}
+
+// SetAdminScopeRequest sets (or clears) the major scope for a non-admin user.
+// A null/omitted jurusan_id clears the scope.
+type SetAdminScopeRequest struct {
+	JurusanID *uuid.UUID `json:"jurusan_id"`
 }
 
 // Admin Portfolio

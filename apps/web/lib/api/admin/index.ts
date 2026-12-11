@@ -79,6 +79,11 @@ export const adminUsersApi = {
     return response.data;
   },
 
+  setAdminScope: async (id: string, jurusanId: string | null) => {
+    const response = await api.put<ApiResponse<null>>(`/admin/users/${id}/admin-scope`, { jurusan_id: jurusanId });
+    return response.data;
+  },
+
   checkUsername: async (username: string, excludeId?: string) => {
     const params: Record<string, string> = { username };
     if (excludeId) params.exclude_id = excludeId;

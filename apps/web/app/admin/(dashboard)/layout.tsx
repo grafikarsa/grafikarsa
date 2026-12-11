@@ -11,11 +11,13 @@ export default function AdminDashboardLayout({ children }: { children: React.Rea
   const router = useRouter();
   const { user, isAuthenticated, isLoading } = useAuthStore();
 
-  // Check if user has admin access (admin role OR has special roles with capabilities)
+  // Check if user has admin access (admin role OR active special roles with capabilities)
   const hasAdminAccess =
     user?.role === 'admin' ||
-    (user?.special_roles && user.special_roles.length > 0) ||
-    (user?.capabilities && user.capabilities.length > 0);
+    (user?.capabilities && user.capabilities.length > 0) ||
+    (user?.special_roles?.some(
+      (role) => role.is_active && (role.capabilities?.length ?? 0) > 0
+    ) ?? false);
 
   useEffect(() => {
     if (!isLoading) {

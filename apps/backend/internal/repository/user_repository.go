@@ -22,7 +22,7 @@ func (r *UserRepository) Create(user *domain.User) error {
 
 func (r *UserRepository) FindByID(id uuid.UUID) (*domain.User, error) {
 	var user domain.User
-	err := r.db.Preload("Kelas.Jurusan").Preload("SocialLinks").
+	err := r.db.Preload("Kelas.Jurusan").Preload("SocialLinks").Preload("AdminScopeJurusan").
 		Where("id = ? AND deleted_at IS NULL", id).First(&user).Error
 	if err != nil {
 		return nil, err
