@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/csv"
 	"io"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/grafikarsa/backend/internal/domain"
 	"github.com/grafikarsa/backend/internal/dto"
+	"github.com/grafikarsa/backend/internal/middleware"
 	"github.com/grafikarsa/backend/internal/repository"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/crypto/bcrypt"
@@ -25,6 +27,22 @@ func NewImportHandler(adminRepo *repository.AdminRepository, userRepo *repositor
 	return &ImportHandler{
 		adminRepo: adminRepo,
 		userRepo:  userRepo,
+	}
+}
+
+// audit records an import mutation together with the actor's major scope.
+func (h *ImportHandler) audit(c *fiber.Ctx, action, targetType string, targetID *uuid.UUID, metadata domain.JSONB) {
+	actorID := middleware.GetUserID(c)
+	scope := middleware.GetAdminScope(c)
+	if err := h.adminRepo.CreateAuditLog(&domain.AdminAuditLog{
+		ActorID:             actorID,
+		ActorScopeJurusanID: scope,
+		Action:              action,
+		TargetType:          targetType,
+		TargetID:            targetID,
+		Metadata:            metadata,
+	}); err != nil {
+		log.Printf("failed to create admin audit log: %v", err)
 	}
 }
 
@@ -90,8 +108,18 @@ func (h *ImportHandler) ImportStudents(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(dto.ErrorResponse("NO_ACTIVE_TAHUN_AJARAN", "Tidak ada tahun ajaran aktif"))
 	}
 
+	// Resolve the admin's major scope (empty kode = global admin / unscoped).
+	scopeJurusanKode := ""
+	if scope := middleware.GetAdminScope(c); scope != nil {
+		jurusan, err := h.adminRepo.FindJurusanByID(*scope)
+		if err != nil {
+			return middleware.OutOfScope(c)
+		}
+		scopeJurusanKode = strings.ToLower(jurusan.Kode)
+	}
+
 	// Validate and process rows
-	validationErrors, classesToCreate, studentsToCreate := h.validateAndPrepare(rows, tahunAjaran.ID)
+	validationErrors, classesToCreate, studentsToCreate := h.validateAndPrepare(rows, tahunAjaran.ID, scopeJurusanKode)
 
 	// Combine parse errors and validation errors
 	allErrors := append(parseErrors, validationErrors...)
@@ -214,6 +242,13 @@ func (h *ImportHandler) ImportStudents(c *fiber.Ctx) error {
 
 	// Combine all errors
 	allErrors = append(allErrors, importErrors...)
+
+	h.audit(c, "import.students", "import", nil, domain.JSONB{
+		"total_rows":       len(rows),
+		"created_students": createdStudents,
+		"created_classes":  createdClasses,
+		"skipped":          len(allErrors),
+	})
 
 	return c.JSON(dto.SuccessResponse(dto.StudentImportResponse{
 		TotalRows:       len(rows),
@@ -381,7 +416,7 @@ func (h *ImportHandler) parseRow(rowNum int, record []string) (*studentImportRow
 	}, nil
 }
 
-func (h *ImportHandler) validateAndPrepare(rows []studentImportRow, tahunAjaranID uuid.UUID) ([]dto.StudentImportError, []dto.ClassToCreate, []studentImportRow) {
+func (h *ImportHandler) validateAndPrepare(rows []studentImportRow, tahunAjaranID uuid.UUID, scopeJurusanKode string) ([]dto.StudentImportError, []dto.ClassToCreate, []studentImportRow) {
 	var errors []dto.StudentImportError
 	var validStudents []studentImportRow
 
@@ -391,6 +426,18 @@ func (h *ImportHandler) validateAndPrepare(rows []studentImportRow, tahunAjaranI
 	nisSet := make(map[string]int) // NIS -> first row number
 
 	for _, row := range rows {
+		// A scoped admin may only import students of their own major. Reject the
+		// row before it can produce classes or students.
+		if scopeJurusanKode != "" && !strings.EqualFold(row.KodeJurusan, scopeJurusanKode) {
+			errors = append(errors, dto.StudentImportError{
+				Row:   row.Row,
+				NIS:   row.NIS,
+				Nama:  row.Nama,
+				Error: "Jurusan di luar cakupan Anda",
+			})
+			continue
+		}
+
 		// Check for duplicate NIS in file
 		if firstRow, exists := nisSet[row.NIS]; exists {
 			errors = append(errors, dto.StudentImportError{
