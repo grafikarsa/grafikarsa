@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/lib/stores/auth-store';
 import { useUIStore } from '@/lib/stores/ui-store';
 import { useThemeValue } from '@/lib/hooks/use-theme-value';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
+import { isPathHiddenForScopedAdmin } from '@/lib/constants/admin-scope';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -124,6 +126,7 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   // Check if user is full admin or has special roles
   const isFullAdmin = user?.role === 'admin';
+  const { isScoped, scope } = useAdminScope();
   const userCapabilities = user?.capabilities || [];
 
   // Fetch pending count for moderation badge
@@ -159,6 +162,8 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
   // Check if user has access to a menu item
   const hasAccess = (href: string): boolean => {
     if (isFullAdmin) return true;
+    // Scoped admins may only use features limited to their own major.
+    if (isScoped && isPathHiddenForScopedAdmin(href)) return false;
     const capability = capabilityMap[href];
     return capability ? userCapabilities.includes(capability) : false;
   };
@@ -200,9 +205,19 @@ export function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
       {/* Limited Access Badge */}
       {!isFullAdmin && (
         <div className="border-b px-4 py-2">
-          <Badge variant="outline" className="w-full justify-center text-xs">
-            Akses Terbatas
-          </Badge>
+          {isScoped && scope ? (
+            <Badge
+              variant="outline"
+              className="w-full justify-center truncate text-xs"
+              title={scope.nama}
+            >
+              Admin Jurusan {scope.kode ? scope.kode.toUpperCase() : scope.nama}
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="w-full justify-center text-xs">
+              Akses Terbatas
+            </Badge>
+          )}
         </div>
       )}
 
@@ -313,6 +328,7 @@ export function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void })
 
   // Check if user is full admin or has special roles
   const isFullAdmin = user?.role === 'admin';
+  const { isScoped, scope } = useAdminScope();
   const userCapabilities = user?.capabilities || [];
 
   // Fetch pending count for moderation badge
@@ -348,6 +364,8 @@ export function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void })
   // Check if user has access to a menu item
   const hasAccess = (href: string): boolean => {
     if (isFullAdmin) return true;
+    // Scoped admins may only use features limited to their own major.
+    if (isScoped && isPathHiddenForScopedAdmin(href)) return false;
     const capability = capabilityMap[href];
     return capability ? userCapabilities.includes(capability) : false;
   };
@@ -389,9 +407,19 @@ export function AdminSidebarContent({ onNavigate }: { onNavigate?: () => void })
       {/* Limited Access Badge */}
       {!isFullAdmin && (
         <div className="border-b px-4 py-2">
-          <Badge variant="outline" className="w-full justify-center text-xs">
-            Akses Terbatas
-          </Badge>
+          {isScoped && scope ? (
+            <Badge
+              variant="outline"
+              className="w-full justify-center truncate text-xs"
+              title={scope.nama}
+            >
+              Admin Jurusan {scope.kode ? scope.kode.toUpperCase() : scope.nama}
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="w-full justify-center text-xs">
+              Akses Terbatas
+            </Badge>
+          )}
         </div>
       )}
 
