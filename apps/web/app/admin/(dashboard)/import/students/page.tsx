@@ -23,8 +23,22 @@ import {
   StudentImportResponse,
   StudentImportError,
 } from '@/lib/api/admin';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
+
+function isValidFile(file: File) {
+  const validTypes = [
+    'text/csv',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-excel',
+  ];
+  const validExtensions = ['.csv', '.xlsx', '.xls'];
+  const hasValidType = validTypes.includes(file.type);
+  const hasValidExtension = validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
+  return hasValidType || hasValidExtension;
+}
 
 export default function ImportStudentsPage() {
+  const { isScoped, scope } = useAdminScope();
   const [file, setFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<StudentImportDryRunResponse | null>(null);
@@ -100,18 +114,6 @@ export default function ImportStudentsPage() {
     }
   };
 
-  const isValidFile = (file: File) => {
-    const validTypes = [
-      'text/csv',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'application/vnd.ms-excel',
-    ];
-    const validExtensions = ['.csv', '.xlsx', '.xls'];
-    const hasValidType = validTypes.includes(file.type);
-    const hasValidExtension = validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
-    return hasValidType || hasValidExtension;
-  };
-
   const handleValidate = () => {
     if (file) {
       dryRunMutation.mutate(file);
@@ -138,6 +140,16 @@ export default function ImportStudentsPage() {
         <h1 className="text-2xl font-semibold">Import Data Siswa</h1>
         <p className="text-muted-foreground">Upload file CSV atau XLSX untuk import data siswa secara massal</p>
       </div>
+
+      {isScoped && scope && (
+        <Alert>
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Impor untuk jurusan {scope.nama}</AlertTitle>
+          <AlertDescription>
+            Impor hanya untuk jurusan {scope.nama} ({scope.kode}). Baris jurusan lain akan ditolak.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Format Info */}
       <Card>

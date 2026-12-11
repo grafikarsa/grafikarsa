@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Plus, Loader2, Users, Search } from 'lucide-react';
+import { Plus, Loader2, Users, Search, CalendarDays } from 'lucide-react';
 import { getDebugEmptyState } from '@/lib/utils/debug';
 import { DebugBanner } from '@/components/admin/debug-banner';
 import { Button } from '@/components/ui/button';
@@ -33,9 +33,12 @@ import {
   adminAcademicYearsApi,
   Class,
 } from '@/lib/api/admin';
+import { Jurusan } from '@/lib/types';
+import { useAdminScope } from '@/lib/hooks/use-admin-scope';
 
 export default function AdminClassesPage() {
   const queryClient = useQueryClient();
+  const { isScoped, scope } = useAdminScope();
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [editClass, setEditClass] = useState<Class | null>(null);
@@ -56,6 +59,19 @@ export default function AdminClassesPage() {
     queryKey: ['admin-classes'],
     queryFn: () => adminClassesApi.getClasses(),
   });
+
+  // Scoped admins may not call the global academic year endpoint.
+  const { data: activeYearData } = useQuery({
+    queryKey: ['admin-active-academic-year'],
+    queryFn: () => adminAcademicYearsApi.getActiveAcademicYear(),
+    enabled: isScoped,
+    retry: false,
+  });
+
+  const activeYear = activeYearData?.data;
+  const activeYearLabel = activeYear
+    ? `${activeYear.tahun_mulai}/${activeYear.tahun_mulai + 1}`
+    : null;
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => adminClassesApi.deleteClass(id),
@@ -161,6 +177,19 @@ export default function AdminClassesPage() {
         <div className="mx-auto w-full max-w-[1600px]">
           {debugMode && <DebugBanner pageName="Kelas" />}
 
+          {isScoped && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+              <CalendarDays className="h-4 w-4 text-muted-foreground" />
+              <span className="text-muted-foreground">Tahun ajaran aktif:</span>
+              <span className="font-medium">{activeYearLabel ?? 'Belum ada tahun ajaran aktif'}</span>
+              {scope && (
+                <Badge variant="outline" className="ml-auto" title={scope.nama}>
+                  Admin Jurusan {scope.kode ? scope.kode.toUpperCase() : scope.nama}
+                </Badge>
+              )}
+            </div>
+          )}
+
           {displayClasses.length === 0 && !isLoading ? (
             <div className="flex items-center justify-center min-h-[60vh]">
               <div className="flex flex-col items-center justify-center px-6">
@@ -198,8 +227,11 @@ export default function AdminClassesPage() {
       {/* Modals - Outside scrollable area */}
       {/* Form Dialog */}
       <ClassFormDialog
+        key={editClass ? `edit-${editClass.id}` : isCreateOpen ? 'create' : 'closed'}
         kelas={editClass}
         open={isCreateOpen || !!editClass}
+        isScoped={isScoped}
+        scope={scope}
         onClose={() => {
           setIsCreateOpen(false);
           setEditClass(null);
@@ -229,62 +261,57 @@ export default function AdminClassesPage() {
 function ClassFormDialog({
   kelas,
   open,
+  isScoped,
+  scope,
   onClose,
 }: {
   kelas: Class | null;
   open: boolean;
+  isScoped: boolean;
+  scope: Jurusan | null;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const isEdit = !!kelas;
-  const [formData, setFormData] = useState({
-    tingkat: '10',
-    rombel: 'A',
-    jurusan_id: '',
-    tahun_ajaran_id: '',
-  });
-
-  useEffect(() => {
-    if (open) {
-      if (kelas) {
-        setFormData({
-          tingkat: kelas.tingkat.toString(),
-          rombel: kelas.rombel || 'A',
-          jurusan_id: kelas.jurusan_id || '',
-          tahun_ajaran_id: kelas.tahun_ajaran_id || '',
-        });
-      } else {
-        setFormData({
-          tingkat: '10',
-          rombel: 'A',
-          jurusan_id: '',
-          tahun_ajaran_id: '',
-        });
-      }
-    }
-  }, [kelas, open]);
+  const [formData, setFormData] = useState(() => ({
+    tingkat: kelas ? kelas.tingkat.toString() : '10',
+    rombel: kelas?.rombel || 'A',
+    jurusan_id: kelas?.jurusan_id || '',
+    tahun_ajaran_id: kelas?.tahun_ajaran_id || '',
+  }));
 
   const { data: majorsData } = useQuery({
     queryKey: ['admin-majors'],
     queryFn: () => adminMajorsApi.getMajors(),
+    enabled: !isScoped,
   });
 
   const { data: yearsData } = useQuery({
     queryKey: ['admin-academic-years'],
     queryFn: () => adminAcademicYearsApi.getAcademicYears(),
+    enabled: !isScoped,
   });
 
   const majors = majorsData?.data || [];
   const years = yearsData?.data || [];
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      adminClassesApi.createClass({
+    mutationFn: () => {
+      const payload: {
+        tingkat: number;
+        rombel: string;
+        jurusan_id?: string;
+        tahun_ajaran_id?: string;
+      } = {
         tingkat: parseInt(formData.tingkat),
         rombel: formData.rombel,
-        jurusan_id: formData.jurusan_id,
-        tahun_ajaran_id: formData.tahun_ajaran_id,
-      }),
+      };
+      if (!isScoped) {
+        payload.jurusan_id = formData.jurusan_id;
+        payload.tahun_ajaran_id = formData.tahun_ajaran_id;
+      }
+      return adminClassesApi.createClass(payload);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-classes'] });
       toast.success('Kelas berhasil dibuat');
@@ -300,7 +327,7 @@ function ClassFormDialog({
       adminClassesApi.updateClass(kelas!.id, {
         tingkat: parseInt(formData.tingkat),
         rombel: formData.rombel,
-        jurusan_id: formData.jurusan_id,
+        ...(isScoped ? {} : { jurusan_id: formData.jurusan_id }),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-classes'] });
@@ -324,11 +351,13 @@ function ClassFormDialog({
   const isPending = createMutation.isPending || updateMutation.isPending;
 
   // Preview nama kelas
-  const selectedJurusan = majors.find((m) => m.id === formData.jurusan_id);
+  const selectedJurusanKode = isScoped
+    ? scope?.kode
+    : majors.find((m) => m.id === formData.jurusan_id)?.kode;
   const tingkatRomawi =
     formData.tingkat === '10' ? 'X' : formData.tingkat === '11' ? 'XI' : 'XII';
-  const previewNama = selectedJurusan
-    ? `${tingkatRomawi}-${selectedJurusan.kode.toUpperCase()}-${formData.rombel}`
+  const previewNama = selectedJurusanKode
+    ? `${tingkatRomawi}-${selectedJurusanKode.toUpperCase()}-${formData.rombel}`
     : '';
 
   return (
@@ -371,32 +400,39 @@ function ClassFormDialog({
             </Select>
           </div>
 
-          {/* Jurusan */}
-          <div className="space-y-2">
-            <Label htmlFor="jurusan">
-              Jurusan <span className="text-destructive">*</span>
-            </Label>
-            <Select
-              value={formData.jurusan_id}
-              onValueChange={(v) => setFormData({ ...formData, jurusan_id: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Pilih jurusan" />
-              </SelectTrigger>
-              <SelectContent>
-                {majors.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.nama} ({m.kode.toUpperCase()})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {majors.length === 0 && (
-              <p className="text-xs text-amber-600">
-                Belum ada jurusan. Tambahkan jurusan terlebih dahulu.
-              </p>
-            )}
-          </div>
+          {/* Jurusan (hidden for scoped admins, backend fills it automatically) */}
+          {isScoped ? (
+            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+              <span className="text-muted-foreground">Jurusan: </span>
+              <span className="font-medium">{scope?.nama ?? '-'}</span>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="jurusan">
+                Jurusan <span className="text-destructive">*</span>
+              </Label>
+              <Select
+                value={formData.jurusan_id}
+                onValueChange={(v) => setFormData({ ...formData, jurusan_id: v })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Pilih jurusan" />
+                </SelectTrigger>
+                <SelectContent>
+                  {majors.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.nama} ({m.kode.toUpperCase()})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {majors.length === 0 && (
+                <p className="text-xs text-amber-600">
+                  Belum ada jurusan. Tambahkan jurusan terlebih dahulu.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Rombel */}
           <div className="space-y-2">
@@ -418,8 +454,8 @@ function ClassFormDialog({
             </p>
           </div>
 
-          {/* Tahun Ajaran (hanya untuk create) */}
-          {!isEdit && (
+          {/* Tahun Ajaran (create only, global admins only) */}
+          {!isEdit && !isScoped && (
             <div className="space-y-2">
               <Label htmlFor="tahun_ajaran">
                 Tahun Ajaran <span className="text-destructive">*</span>
@@ -448,6 +484,12 @@ function ClassFormDialog({
             </div>
           )}
 
+          {!isEdit && isScoped && (
+            <p className="text-xs text-muted-foreground">
+              Tahun ajaran aktif akan dipakai otomatis untuk kelas baru.
+            </p>
+          )}
+
           {/* Preview */}
           {previewNama && (
             <div className="rounded-lg border bg-muted/50 p-3">
@@ -464,9 +506,9 @@ function ClassFormDialog({
               type="submit"
               disabled={
                 isPending ||
-                !formData.jurusan_id ||
+                (!isScoped && !formData.jurusan_id) ||
                 !formData.rombel ||
-                (!isEdit && !formData.tahun_ajaran_id)
+                (!isEdit && !isScoped && !formData.tahun_ajaran_id)
               }
             >
               {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
