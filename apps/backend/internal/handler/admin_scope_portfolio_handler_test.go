@@ -320,3 +320,28 @@ func TestCreatePortfolioOwnerAdminJurusanScope(t *testing.T) {
 		Count(&auditCount).Error)
 	assert.EqualValues(t, 1, auditCount)
 }
+
+// A user whose Admin Jurusan scope is still set but who no longer holds the
+// "portfolios" capability must not be able to create portfolios for others.
+func TestCreatePortfolioScopeWithoutCapability(t *testing.T) {
+	db := setupHandlerScopeTestDB(t)
+	f := seedHandlerScopeFixture(t, db)
+	portfolioHandler := NewPortfolioHandler(
+		repository.NewPortfolioRepository(db),
+		repository.NewUserRepository(db),
+		nil, nil, nil,
+		repository.NewAdminRepository(db),
+	)
+	app := newScopeTestApp(f.scopedAdmin.ID, string(domain.RoleTeacher), &f.rpl.ID, []string{}, func(app *fiber.App) {
+		app.Post("/portfolios", portfolioHandler.Create)
+	})
+
+	resp := doScopeRequest(t, app, http.MethodPost, "/portfolios",
+		`{"judul":"Karya Titipan","user_id":"`+f.rplStudent.ID.String()+`"}`)
+	assert.Equal(t, http.StatusCreated, resp.StatusCode)
+
+	var created domain.Portfolio
+	require.NoError(t, db.Where("judul = ?", "Karya Titipan").First(&created).Error)
+	assert.Equal(t, f.scopedAdmin.ID, created.UserID)
+	assert.Equal(t, domain.StatusDraft, created.Status)
+}

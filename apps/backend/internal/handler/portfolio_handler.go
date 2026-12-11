@@ -331,17 +331,24 @@ func (h *PortfolioHandler) Create(c *fiber.Ctx) error {
 	ownerID := *currentUserID
 	status := domain.StatusDraft
 
-	// An admin can assign a portfolio to another user and it is auto-published.
-	// A scoped admin may only assign to a student in their own major.
-	if req.UserID != nil && !isAdmin {
-		scope, err := middleware.ResolveAdminScope(c, h.adminRepo)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
-				"INTERNAL_ERROR", "Gagal memeriksa cakupan akses",
-			))
+	// An admin, or a holder of the "portfolios" capability, can assign a
+	// portfolio to another user and it is auto-published. A scoped holder
+	// (Admin Jurusan) may only assign it to a student in their own major.
+	if req.UserID != nil && *req.UserID != *currentUserID {
+		canAssign := isAdmin || middleware.HasCapability(c, "portfolios")
+		if !canAssign {
+			// Capabilities are not loaded in context on non-admin routes.
+			ok, err := h.adminRepo.HasCapability(*currentUserID, "portfolios")
+			canAssign = err == nil && ok
 		}
-		if scope != nil {
-			inScope, err := h.adminRepo.UserInJurusan(*req.UserID, *scope)
+		if canAssign && !isAdmin {
+			scope, err := middleware.ResolveAdminScope(c, h.adminRepo)
+			if err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
+					"INTERNAL_ERROR", "Gagal memeriksa cakupan akses",
+				))
+			}
+			inScope, err := h.adminRepo.UserInScope(*req.UserID, scope)
 			if err != nil {
 				return c.Status(fiber.StatusInternalServerError).JSON(dto.ErrorResponse(
 					"INTERNAL_ERROR", "Gagal memeriksa cakupan pemilik",
@@ -352,12 +359,11 @@ func (h *PortfolioHandler) Create(c *fiber.Ctx) error {
 					"OWNER_OUT_OF_SCOPE", "Pemilik portfolio harus siswa di jurusan Anda",
 				))
 			}
+		}
+		if canAssign {
 			ownerID = *req.UserID
 			status = domain.StatusPublished
 		}
-	} else if isAdmin && req.UserID != nil {
-		ownerID = *req.UserID
-		status = domain.StatusPublished
 	}
 
 	portfolio := &domain.Portfolio{
